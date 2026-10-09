@@ -10,13 +10,17 @@ services:
     envVars:
       - key: NODE_VERSION
         value: 22
-      - key: OPENAI_API_KEY
+      - key: NODE_ENV
+        value: production
+      - key: ANTHROPIC_API_KEY
         sync: false
-      - key: OPENAI_MODEL
-        value: gpt-5.4-mini
-      - key: GOOGLE_CLOUD_VISION_API_KEY
-        sync: false
-      - key: VISION_LANGUAGE_HINTS
-        value: en-t-i0-handwrit
       - key: ALLOWED_ORIGINS
+        sync: false
+      - key: CLAUDE_REPLY_MODEL
+        value: claude-haiku-5-5
+      - key: CLAUDE_HANDWRITING_MODEL
+        value: claude-haiku-5-5
+      - key: DAILY_LIMIT_TOTAL
+        value: 2000
+      - key: DIARY_ACCESS_CODE
         sync: false

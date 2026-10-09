@@ -7,7 +7,7 @@ export interface InkPoint {
 
 export type Stroke = InkPoint[];
 
-export const INK_COLOR = 'rgba(38, 22, 12, 0.92)';
+export const INK_COLOR = 'rgba(31, 20, 11, 0.9)';
 const BASE_WIDTH = 3.2;
 
 /** Treat devices that report no pressure (mouse, most fingers) as a medium press. */
@@ -94,9 +94,10 @@ export function strokeBounds(strokes: Stroke[]): Bounds | null {
 
 /**
  * Renders the strokes as crisp black ink on white, cropped to the writing, which is what
- * OCR engines read best. Returns a PNG data URL, or null if nothing has been written.
+ * OCR engines read best. The long edge stays within 1568px, the size Claude reads images at
+ * without downscaling. Returns a PNG data URL, or null if nothing has been written.
  */
-export function exportForRecognition(strokes: Stroke[], maxSide = 1600): string | null {
+export function exportForRecognition(strokes: Stroke[], maxSide = 1568): string | null {
   const bounds = strokeBounds(strokes);
   if (!bounds) return null;
 

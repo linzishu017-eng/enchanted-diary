@@ -47,7 +47,7 @@ export function InkReply({ text, complete, tone = 'diary', reducedMotion, onReve
           <span key={start} className="whitespace-nowrap" aria-hidden={finished}>
             {chars.map((char, i) =>
               start + i < revealed ? (
-                <span key={i} className="ink-letter">
+                <span key={i} className="ink-letter" style={{ animationDelay: `${((start + i) * 37) % 140}ms` }}>
                   {char}
                 </span>
               ) : null,
