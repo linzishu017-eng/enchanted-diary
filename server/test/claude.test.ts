@@ -6,8 +6,10 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type AppDependencies } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { createClaudeOracle, toMessages } from '../src/services/diary.js';
+import { COMPOSE_INSTRUCTIONS, createClaudeOracle, ROUTER_INSTRUCTIONS, toMessages, VERIFY_INSTRUCTIONS } from '../src/services/diary.js';
+import { deflection } from '../src/services/grounding.js';
 import { createClaudeRecognizer, normalizeRecognizedText } from '../src/services/handwriting.js';
+import { createKnowledgeBase, loadKnowledgeBase, type KnowledgeBase } from '../src/services/knowledge.js';
 import { startMockAnthropic } from './support/mock-anthropic.js';
 
 let mock: Awaited<ReturnType<typeof startMockAnthropic>>;
@@ -19,10 +21,17 @@ beforeEach(() => {
   mock.requests.length = 0;
   mock.state.scenario = { kind: 'ok' };
   mock.state.ocr = { text: 'Hello diary', unclear: false };
+  mock.state.route = { kind: 'casual', search: '' };
+  mock.state.compose = { answerable: false, reply: 'That page is sealed.', citations: [] };
+  mock.state.verify = { supported: true, unsupported: [] };
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
-function server(timeoutMs = 5_000) {
+const EMPTY = createKnowledgeBase([]);
+/** An invented persona (see test/fixtures/knowledge); never real personal data. */
+const WREN = loadKnowledgeBase(new URL('./fixtures/knowledge/', import.meta.url).pathname);
+
+function server(timeoutMs = 5_000, knowledge: KnowledgeBase = EMPTY) {
   const client = new Anthropic({ apiKey: 'sk-ant-test-not-real', baseURL: mock.url, timeout: timeoutMs, maxRetries: 0 });
   const config: AppDependencies['config'] = {
     allowedOrigins: [],
@@ -30,12 +39,13 @@ function server(timeoutMs = 5_000) {
     rateLimitPerMinute: 1000,
     dailyLimitPerIp: 1000,
     dailyLimitTotal: 1000,
+    maxConcurrentRequests: 100,
     maxImageBytes: 1_500_000,
     anthropicTimeoutMs: timeoutMs,
   };
   return createApp({
     config,
-    oracle: createClaudeOracle({ client, model: 'claude-haiku-5-5', maxTokens: 1024, effort: 'low' }),
+    oracle: createClaudeOracle({ client, model: 'claude-haiku-5-5', maxTokens: 1024, effort: 'low', knowledge }),
     recognizer: createClaudeRecognizer({ client, model: 'claude-haiku-5-5', maxTokens: 1024, effort: 'low' }),
   });
 }
@@ -113,11 +123,18 @@ describe('streamed replies via Claude (mock API)', () => {
       'I read "Do you remember me?". I remember 2 earlier pages.',
     );
 
-    const { body } = mock.requests[0];
+    const [routing, streamed] = mock.requests.map((r) => r.body);
+    expect(routing.system).toBe(ROUTER_INSTRUCTIONS);
+    expect(routing.output_config.format.type).toBe('json_schema');
+    expect(routing.messages[0].content).toContain('<latest>Do you remember me?</latest>');
+    expect(routing.messages[0].content).toContain('<writer>My name is Ana.</writer>');
+
+    const body = streamed;
     expect(body.stream).toBe(true);
     expect(body.model).toBe('claude-haiku-5-5');
     expect(body.max_tokens).toBe(1024);
     expect(body.system).toContain('enchanted diary');
+    expect(body.system).toContain('Never state or guess anything about them');
     expect(body.messages).toEqual([
       { role: 'user', content: 'My name is Ana.' },
       { role: 'assistant', content: 'A fine name.' },
@@ -149,6 +166,104 @@ describe('streamed replies via Claude (mock API)', () => {
     mock.state.scenario = { kind: 'status', status: 401, type: 'authentication_error' };
     const events = ndjson((await request(server()).post('/api/reply').send({ message: 'hello' })).text);
     expect(events).toEqual([{ type: 'error', code: 'ai_misconfigured', message: 'The diary is not configured correctly.' }]);
+  });
+});
+
+const replyOf = async (app: ReturnType<typeof server>, message: string) => {
+  const events = ndjson((await request(app).post('/api/reply').send({ message })).text);
+  expect(events.at(-1)).toEqual({ type: 'done' });
+  return events
+    .filter((e) => e.type === 'delta')
+    .map((e) => e.text)
+    .join('');
+};
+const isDeflection = (text: string, message: string) =>
+  Array.from({ length: 5 }, (_, i) => deflection(message, i)).includes(text);
+
+describe('grounded answers about the keeper (mock API)', () => {
+  it('skips the routing call for plain greetings and thanks', async () => {
+    await replyOf(server(), 'Hello diary!');
+    await replyOf(server(), '谢谢你！');
+    expect(mock.requests.map((r) => Boolean(r.body.stream))).toEqual([true, true]);
+  });
+
+  it('refuses mysteriously, without asking Claude to compose, when the knowledge base is empty', async () => {
+    mock.state.route = { kind: 'personal', search: 'education university' };
+    const text = await replyOf(server(), 'Where did you study?');
+    expect(isDeflection(text, 'Where did you study?')).toBe(true);
+    expect(mock.requests).toHaveLength(1);
+  });
+
+  it('answers in Chinese with a Chinese refusal when nothing is known', async () => {
+    mock.state.route = { kind: 'personal', search: 'siblings 兄弟姐妹' };
+    const text = await replyOf(server(), '你有兄弟姐妹吗？');
+    expect(text).toMatch(/[\u4e00-\u9fff]/);
+    expect(isDeflection(text, '你有兄弟姐妹吗？')).toBe(true);
+  });
+
+  it('answers from cited memories once the quotes and the verifier agree', async () => {
+    mock.state.route = { kind: 'personal', search: 'education study university' };
+    mock.state.compose = {
+      answerable: true,
+      reply: 'My keeper studied marine biology at Harbourside College.',
+      citations: [{ id: 'K2', quote: 'studied marine biology at Harbourside College' }],
+    };
+    const text = await replyOf(server(5_000, WREN), 'Where did you study?');
+    expect(text).toBe('My keeper studied marine biology at Harbourside College.');
+
+    const [, compose, verify] = mock.requests.map((r) => r.body);
+    expect(compose.system).toContain(COMPOSE_INSTRUCTIONS);
+    expect(compose.system).toContain('<memory id="K2" title="About Wren Ashdown › Education">');
+    expect(compose.system).not.toContain('TEST FIXTURE'); // HTML comments are not knowledge
+    expect(compose.messages.at(-1)).toEqual({ role: 'user', content: 'Where did you study?' });
+    expect(verify.system).toBe(VERIFY_INSTRUCTIONS);
+    expect(verify.messages[0].content).toContain('<memory id="K2"');
+    expect(verify.messages[0].content).not.toContain('<memory id="K3"'); // only the cited evidence
+    expect(verify.messages[0].content).toContain('<reply>My keeper studied marine biology');
+  });
+
+  it.each([
+    ['a quote that is not in the memory', [{ id: 'K2', quote: 'studied astronomy at Oxford' }]],
+    ['a memory that was never shown', [{ id: 'K99', quote: 'Harbourside College' }]],
+    ['no citations at all', []],
+  ])('refuses instead of answering with %s', async (_label, citations) => {
+    mock.state.route = { kind: 'personal', search: 'education' };
+    mock.state.compose = { answerable: true, reply: 'My keeper studied astronomy at Oxford.', citations };
+    const text = await replyOf(server(5_000, WREN), 'Where did you study?');
+    expect(isDeflection(text, 'Where did you study?')).toBe(true);
+    expect(mock.requests).toHaveLength(2); // the verifier is never asked
+  });
+
+  it('refuses when the verifier finds an unsupported claim', async () => {
+    mock.state.route = { kind: 'personal', search: 'education' };
+    mock.state.compose = {
+      answerable: true,
+      reply: 'My keeper studied marine biology at Harbourside College, top of the class.',
+      citations: [{ id: 'K2', quote: 'Harbourside College' }],
+    };
+    mock.state.verify = { supported: false, unsupported: ['top of the class'] };
+    const text = await replyOf(server(5_000, WREN), 'Where did you study?');
+    expect(isDeflection(text, 'Where did you study?')).toBe(true);
+    expect(text).not.toContain('Harbourside');
+  });
+
+  it('lets a sealed-page reply through once the verifier confirms it states nothing', async () => {
+    mock.state.route = { kind: 'personal', search: 'food favourite' };
+    mock.state.compose = { answerable: false, reply: 'That page is smudged beyond reading.', citations: [] };
+    expect(await replyOf(server(5_000, WREN), 'What is your favourite food?')).toBe('That page is smudged beyond reading.');
+    expect(mock.requests).toHaveLength(3);
+  });
+
+  it('treats an unreadable routing decision as a question about the keeper', async () => {
+    mock.state.scenario = { kind: 'max_tokens', only: 'structured' };
+    const text = await replyOf(server(), 'Tell me something');
+    expect(isDeflection(text, 'Tell me something')).toBe(true);
+  });
+
+  it('reports a refusal on the routing or grounding calls as a coded error', async () => {
+    mock.state.scenario = { kind: 'refusal', only: 'structured' };
+    const events = ndjson((await request(server(5_000, WREN)).post('/api/reply').send({ message: 'Where did you study?' })).text);
+    expect(events).toEqual([{ type: 'error', code: 'reply_refused', message: 'The diary will not answer that.' }]);
   });
 });
 

@@ -19,8 +19,12 @@ export interface Config {
   rateLimitPerMinute: number;
   dailyLimitPerIp: number;
   dailyLimitTotal: number;
+  /** AI requests handled at once, server-wide. Each client may have only one in flight. */
+  maxConcurrentRequests: number;
   /** Optional shared passphrase; when set, every AI request must carry it. */
   accessCode?: string;
+  /** Directory of the keeper's knowledge base (Markdown or text files). */
+  knowledgeDir?: string;
 }
 
 function list(value: string | undefined): string[] {
@@ -56,6 +60,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     rateLimitPerMinute: int(env.RATE_LIMIT_PER_MINUTE, 10, 1, 1000),
     dailyLimitPerIp: int(env.DAILY_LIMIT_PER_IP, 200, 1, 100_000),
     dailyLimitTotal: int(env.DAILY_LIMIT_TOTAL, 2000, 1, 1_000_000),
+    maxConcurrentRequests: int(env.MAX_CONCURRENT_REQUESTS, 4, 1, 100),
     accessCode: env.DIARY_ACCESS_CODE?.trim() || undefined,
+    knowledgeDir: env.KNOWLEDGE_DIR?.trim() || undefined,
   };
 }

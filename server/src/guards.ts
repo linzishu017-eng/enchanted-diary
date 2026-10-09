@@ -3,7 +3,10 @@ import type { RequestHandler } from 'express';
 import type { Config } from './config.js';
 import { logEvent } from './log.js';
 
-type GuardConfig = Pick<Config, 'allowedOrigins' | 'production' | 'accessCode' | 'dailyLimitPerIp' | 'dailyLimitTotal'>;
+type GuardConfig = Pick<
+  Config,
+  'allowedOrigins' | 'production' | 'accessCode' | 'dailyLimitPerIp' | 'dailyLimitTotal' | 'maxConcurrentRequests'
+>;
 
 /**
  * Browsers always send Origin on cross-site POSTs. Reject origins that are not configured
@@ -69,6 +72,35 @@ export function dailyQuota(config: GuardConfig): RequestHandler {
     }
     total += 1;
     perIp.set(ip, used + 1);
+    next();
+  };
+}
+
+/**
+ * One AI request at a time per client, and a small server-wide ceiling, so a single visitor
+ * cannot fan out parallel requests and a burst of visitors cannot pile up upstream calls.
+ */
+export function concurrencyLimit(config: GuardConfig): RequestHandler {
+  let active = 0;
+  const perIp = new Set<string>();
+
+  return (req, res, next) => {
+    const ip = req.ip ?? 'unknown';
+    if (perIp.has(ip) || active >= config.maxConcurrentRequests) {
+      res.status(429).json({ error: 'busy', message: 'The diary is still writing. Wait for the ink to dry.' });
+      return;
+    }
+    active += 1;
+    perIp.add(ip);
+    let released = false;
+    const release = () => {
+      if (released) return;
+      released = true;
+      active -= 1;
+      perIp.delete(ip);
+    };
+    res.on('finish', release);
+    res.on('close', release);
     next();
   };
 }

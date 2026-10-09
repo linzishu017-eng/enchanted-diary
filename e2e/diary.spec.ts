@@ -126,3 +126,16 @@ test('an interrupted stream keeps what was already written', async ({ page }) =>
   await page.keyboard.press('Enter');
   await expect.poll(() => replyText(page), { timeout: 20_000 }).toBe('I read…');
 });
+
+test('questions about the keeper are never answered from thin air', async ({ page }) => {
+  // The shipped knowledge base is empty, so a personal question must be refused in-world.
+  await openDiary(page);
+  await mockApi.set({ route: { kind: 'personal', search: 'education university' } });
+  await page.getByRole('button', { name: 'Switch to typing' }).click();
+  await page.getByLabel('Your message to the diary').fill('Where did you study?');
+  await page.keyboard.press('Enter');
+  await expect.poll(() => replyText(page), { timeout: 20_000 }).toMatch(/sealed|faint|torn|do not hold|blank/);
+  const calls = await mockApi.requests();
+  expect(calls).toHaveLength(1); // routing only: nothing was composed, nothing streamed
+  expect(calls[0].body.stream).toBeFalsy();
+});

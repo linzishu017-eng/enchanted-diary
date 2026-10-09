@@ -28,12 +28,16 @@ services:
         value: 1024
       - key: HANDWRITING_MAX_TOKENS
         value: 1024
-      # Conservative spend limits; raise them once real usage is known.
+      # Conservative limits for a public diary; raise them once real usage is known.
+      # Each visitor message is one request here, and up to three short Claude calls.
       - key: RATE_LIMIT_PER_MINUTE
-        value: 6
+        value: 5
       - key: DAILY_LIMIT_PER_IP
-        value: 100
+        value: 40
       - key: DAILY_LIMIT_TOTAL
         value: 300
+      - key: MAX_CONCURRENT_REQUESTS
+        value: 4
+      # Leave empty so the public can write without a passphrase.
       - key: DIARY_ACCESS_CODE
         sync: false

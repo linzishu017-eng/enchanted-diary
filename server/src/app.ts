@@ -5,7 +5,7 @@ import helmet from 'helmet';
 import { z } from 'zod';
 import type { Config } from './config.js';
 import { toPublicError } from './errors.js';
-import { accessCodeGuard, dailyQuota, originGuard } from './guards.js';
+import { accessCodeGuard, concurrencyLimit, dailyQuota, originGuard } from './guards.js';
 import { checkImage, ImageRejected } from './lib/image.js';
 import { describeError, logEvent } from './log.js';
 import type { DiaryOracle } from './services/diary.js';
@@ -20,16 +20,19 @@ export interface AppDependencies {
     | 'rateLimitPerMinute'
     | 'dailyLimitPerIp'
     | 'dailyLimitTotal'
+    | 'maxConcurrentRequests'
     | 'maxImageBytes'
     | 'anthropicTimeoutMs'
   >;
   oracle: DiaryOracle;
   recognizer?: HandwritingRecognizer;
+  /** Number of passages in the keeper's knowledge base, reported by /api/health. */
+  knowledgeEntries?: number;
 }
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_TURNS = 20;
-const MAX_HISTORY_CHARS = 12_000;
+const MAX_HISTORY_CHARS = 6_000;
 
 const replySchema = z.object({
   message: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
@@ -58,7 +61,7 @@ function validationError(error: z.ZodError) {
   return { error: 'invalid_request', message: z.prettifyError(error) };
 }
 
-export function createApp({ config, oracle, recognizer }: AppDependencies) {
+export function createApp({ config, oracle, recognizer, knowledgeEntries = 0 }: AppDependencies) {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
@@ -82,7 +85,7 @@ export function createApp({ config, oracle, recognizer }: AppDependencies) {
     legacyHeaders: false,
     message: { error: 'rate_limited', message: 'The ink needs a moment to dry. Try again shortly.' },
   });
-  const ai = [perMinute, accessCodeGuard(config), dailyQuota(config)];
+  const ai = [perMinute, accessCodeGuard(config), concurrencyLimit(config), dailyQuota(config)];
 
   // Abort upstream work when the client goes away or the deadline passes.
   const deadline = (res: express.Response) => {
@@ -97,6 +100,7 @@ export function createApp({ config, oracle, recognizer }: AppDependencies) {
       replies: oracle.mode,
       handwriting: recognizer ? 'enabled' : 'disabled',
       accessCode: Boolean(config.accessCode),
+      knowledge: knowledgeEntries,
     });
   });
 
