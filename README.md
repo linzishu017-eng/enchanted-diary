@@ -110,6 +110,8 @@ The mock API cannot read images, so recognition *accuracy* is only checked by th
 - `NODE_ENV=production` (already in the blueprint).
 - Optionally `DIARY_ACCESS_CODE`, and tune `DAILY_LIMIT_TOTAL` to your budget.
 
+The blueprint uses Render's free plan with conservative limits (6 requests a minute, 100 a day per IP, 300 a day in total). A free instance sleeps after 15 idle minutes, so the first request afterwards can take up to a minute, and a restart resets the in-memory daily counters.
+
 **Railway.** Create a service with root directory `server/`; `server/railway.json` sets the build, start and health-check commands. Add the same variables.
 
 Set a monthly spend limit on your Anthropic Console workspace as a final backstop.
