@@ -3,7 +3,7 @@ import react from '@vitejs/plugin-react';
 import { defineConfig } from 'vitest/config';
 import { VitePWA } from 'vite-plugin-pwa';
 
-const LEATHER = '#1c110a';
+const LEATHER = '#0b0806';
 
 export default defineConfig({
   plugins: [

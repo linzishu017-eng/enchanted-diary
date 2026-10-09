@@ -7,7 +7,7 @@ export interface InkPoint {
 
 export type Stroke = InkPoint[];
 
-export const INK_COLOR = 'rgba(38, 22, 12, 0.92)';
+export const INK_COLOR = 'rgba(31, 20, 11, 0.9)';
 const BASE_WIDTH = 3.2;
 
 /** Treat devices that report no pressure (mouse, most fingers) as a medium press. */

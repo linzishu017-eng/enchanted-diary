@@ -19,6 +19,8 @@ interface Reply {
 }
 
 const VANISH_MS = 2600;
+/** Like the diary in the films, a pause in the writing is taken as the end of the message. */
+const PAUSE_TO_SUBMIT_MS = 3500;
 const MODE_KEY = 'enchanted-diary:mode';
 
 const WHISPERS = {
@@ -81,6 +83,15 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   }, [mode, canWrite]);
   const canSubmit = canWrite && (mode === 'handwriting' ? hasInk : draft.trim().length > 0);
 
+  const pauseTimer = useRef<number | undefined>(undefined);
+  const submitRef = useRef<() => void>(() => {});
+  const cancelPause = useCallback(() => window.clearTimeout(pauseTimer.current), []);
+  const armPause = useCallback(() => {
+    window.clearTimeout(pauseTimer.current);
+    pauseTimer.current = window.setTimeout(() => submitRef.current(), PAUSE_TO_SUBMIT_MS);
+  }, []);
+  useEffect(() => cancelPause, [cancelPause]);
+
   /** The diary's previous answer sinks back into the page when new writing begins. */
   const beginWriting = useCallback(() => {
     setReply(null);
@@ -93,6 +104,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   };
 
   const submit = async () => {
+    cancelPause();
     if (!canSubmit) return;
 
     let image: string | null = null;
@@ -178,6 +190,8 @@ export function Diary({ memories, onMemoriesChange }: Props) {
     }
   };
 
+  submitRef.current = () => void submit();
+
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
       event.preventDefault();
@@ -199,6 +213,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
 
   const toggleMode = () => {
     if (phase === 'replied') beginWriting();
+    cancelPause();
     setMode((m) => (m === 'handwriting' ? 'typing' : 'handwriting'));
   };
   const showHint = phase === 'composing' && !reply && !hasInk && mode === 'handwriting';
@@ -207,12 +222,12 @@ export function Diary({ memories, onMemoriesChange }: Props) {
     <div className="writing-surface relative h-full w-full">
       <button
         type="button"
-        className="page-control absolute top-3 right-3 z-20"
+        className="page-control page-control--corner absolute top-2 right-2 z-20"
         onClick={toggleMode}
         aria-label={mode === 'handwriting' ? 'Switch to typing' : 'Switch to handwriting'}
         title={mode === 'handwriting' ? 'Type instead' : 'Write by hand'}
       >
-        {mode === 'handwriting' ? <KeysIcon /> : <QuillIcon />}
+        {mode === 'handwriting' ? <KeysIcon width={16} height={16} /> : <QuillIcon width={16} height={16} />}
       </button>
 
       {/* Handwriting layer (kept mounted so ink survives a mode switch). */}
@@ -222,8 +237,8 @@ export function Diary({ memories, onMemoriesChange }: Props) {
         initial={false}
         animate={
           canvasVanishing
-            ? { opacity: 0, filter: 'blur(5px) sepia(0.6)', scale: 1.005 }
-            : { opacity: 1, filter: 'blur(0px) sepia(0)', scale: 1 }
+            ? { opacity: 0, filter: 'blur(4px) sepia(0.8) brightness(1.4)', scale: 1.004 }
+            : { opacity: 1, filter: 'blur(0px) sepia(0) brightness(1)', scale: 1 }
         }
         transition={canvasVanishing ? { duration: vanishMs / 1000, ease: [0.45, 0, 0.7, 0.6] } : { duration: 0 }}
       >
@@ -231,13 +246,18 @@ export function Diary({ memories, onMemoriesChange }: Props) {
           ref={canvas}
           disabled={!canWrite || mode !== 'handwriting'}
           onBeginWriting={beginWriting}
-          onInkChange={setHasInk}
+          onInkChange={(ink) => {
+            setHasInk(ink);
+            if (!ink) cancelPause();
+          }}
+          onStrokeStart={cancelPause}
+          onStrokeEnd={armPause}
         />
       </motion.div>
 
       {/* Typing layer */}
       {mode === 'typing' && (
-        <div className="absolute inset-0 overflow-y-auto px-6 pt-16 pb-24 sm:px-10">
+        <div className="absolute inset-0 overflow-y-auto px-6 pt-11 pb-16 sm:px-9">
           {vanishingText !== null ? (
             <VanishingText text={vanishingText} duration={vanishMs} />
           ) : (
@@ -262,7 +282,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
       )}
 
       {/* The diary's reply, written over the page */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 bottom-20 flex items-start px-6 pt-16 sm:px-10">
+      <div className="pointer-events-none absolute inset-x-0 top-0 bottom-14 flex items-start px-6 pt-11 sm:px-9">
         <AnimatePresence>
           {phase === 'listening' && (
             <motion.div
@@ -301,28 +321,28 @@ export function Diary({ memories, onMemoriesChange }: Props) {
         )}
       </AnimatePresence>
 
-      <div className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between px-4 pb-4">
+      <div className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between px-2 pb-2">
         <div className="flex gap-2">
           {mode === 'handwriting' && hasInk && canWrite && (
             <>
               <button type="button" className="page-control" onClick={() => canvas.current?.undo()} aria-label="Undo last stroke" title="Undo">
-                <UndoIcon />
+                <UndoIcon width={18} height={18} />
               </button>
               <button type="button" className="page-control" onClick={() => canvas.current?.clear()} aria-label="Clear the page" title="Clear">
-                <EraseIcon />
+                <EraseIcon width={18} height={18} />
               </button>
             </>
           )}
         </div>
         <button
           type="button"
-          className="wax-seal"
+          className="page-control page-control--seal"
           onClick={() => void submit()}
           disabled={!canSubmit}
           aria-label="Give your words to the diary"
-          title="Give your words to the diary (Ctrl/⌘ + Enter)"
+          title="Give your words to the diary (or simply pause)"
         >
-          <QuillIcon width={24} height={24} />
+          <QuillIcon width={20} height={20} />
         </button>
       </div>
     </div>

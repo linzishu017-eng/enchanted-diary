@@ -8,13 +8,13 @@ It's an installable Progressive Web App, so it runs on iOS, iPadOS, Android and 
 
 ## Features
 
-- **Parchment & leather book UI.** Procedural paper grain, stains and vignetting, a two-page spread on wide screens and a single page on phones, plus a cover that opens.
-- **Handwriting input.** Canvas and Pointer Events with pressure-sensitive strokes, coalesced events for smooth lines, and palm rejection once a stylus is detected. Undo and clear are available.
+- **A small, ordinary, sinister diary.** Inspired by the diary in the films: worn near-black leather with faint creases and rubbed, slightly damaged edges, tarnished pewter corner protectors, and a fang puncture with ink bled out around it. Inside are yellowed pages with darkened edges, foxing and paper grain. Touch the closed diary to open it.
+- **Handwriting input.** Canvas and Pointer Events with pressure-sensitive strokes in dark brown-black ink, coalesced events for smooth lines, and palm rejection once a stylus is detected. Pausing for a few seconds hands the words to the diary, as in the film. A faint quill in the corner does the same.
 - **Handwriting recognition.** The ink is re-rendered as high-contrast black on white, cropped, and sent to Google Cloud Vision (`DOCUMENT_TEXT_DETECTION` with handwriting language hints).
-- **Typing mode.** Toggle with the small button in the top-right corner. The choice is remembered.
+- **Typing mode.** Toggle with the small, faded mark in the top-right corner of the page. The choice is remembered.
 - **Magical ink disappearance.** Handwriting blurs and sinks into the page. Typed words fade out slightly out of step with each other.
 - **AI replies.** OpenAI's Responses API streams the reply, using a mysterious diary persona with safety guidance built in.
-- **Animated responses.** Replies appear letter by letter, with ink bleeding in and pausing at punctuation. When you start writing again, the old reply fades back into the page.
+- **Ink that surfaces from the page.** Each letter of a reply starts as a diffuse stain inside the paper, gathers into a wet, very dark stroke, then dries, in an elegant copperplate hand that pauses at punctuation. When you start writing again, the old reply fades back into the page.
 - **Memory.** The last 20 turns are kept on the device and sent as context. "Make it forget me" on the cover erases them.
 - **Demo mode.** Without API keys, the server still answers with pre-written replies, so you can try the whole experience.
 

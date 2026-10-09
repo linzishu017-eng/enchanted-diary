@@ -21,10 +21,12 @@ interface Props {
   /** Fires when the first stroke of a new page begins. */
   onBeginWriting?(): void;
   onInkChange?(hasInk: boolean): void;
+  onStrokeStart?(): void;
+  onStrokeEnd?(): void;
 }
 
 export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(function HandwritingCanvas(
-  { disabled = false, onBeginWriting, onInkChange },
+  { disabled = false, onBeginWriting, onInkChange, onStrokeStart, onStrokeEnd },
   ref,
 ) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -105,6 +107,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(func
     event.preventDefault();
     event.currentTarget.setPointerCapture(event.pointerId);
     if (strokes.current.length === 0) onBeginWriting?.();
+    onStrokeStart?.();
 
     const stroke: Stroke = [pointFrom(event)];
     strokes.current.push(stroke);
@@ -136,6 +139,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(func
     active.current = null;
     // Redraw so the stroke gets its finished tail.
     redraw();
+    onStrokeEnd?.();
   };
 
   return (

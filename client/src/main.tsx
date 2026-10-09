@@ -1,6 +1,7 @@
 import '@fontsource/im-fell-english/400.css';
 import '@fontsource/im-fell-english/400-italic.css';
 import '@fontsource/homemade-apple/400.css';
+import '@fontsource/petit-formal-script/400.css';
 import './styles/index.css';
 
 import { StrictMode } from 'react';
