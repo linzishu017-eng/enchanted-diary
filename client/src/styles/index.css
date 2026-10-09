@@ -1,0 +1,398 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-fell: 'IM Fell English', 'Iowan Old Style', 'Palatino Linotype', Georgia, serif;
+  --font-hand: 'Homemade Apple', 'Segoe Script', 'Bradley Hand', cursive;
+
+  --color-parchment: #e8d5a9;
+  --color-parchment-dark: #c9ab72;
+  --color-ink: #26160c;
+  --color-ink-faded: #5a3d24;
+  --color-leather: #3a2213;
+  --color-leather-dark: #1c110a;
+}
+
+/* Fine paper fibres, generated once as an inline SVG. */
+:root {
+  --paper-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.35 0 0 0 0 0.22 0 0 0 0 0.08 0 0 0 0.55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+  --paper-mottle: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='600' height='600'%3E%3Cfilter id='m'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.012' numOctaves='4' seed='7'/%3E%3CfeColorMatrix values='0 0 0 0 0.45 0 0 0 0 0.3 0 0 0 0 0.12 0 0 0 -1.6 1.05'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23m)'/%3E%3C/svg%3E");
+  --leather-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='200' height='200'%3E%3Cfilter id='l'%3E%3CfeTurbulence type='turbulence' baseFrequency='0.6' numOctaves='2'/%3E%3CfeColorMatrix values='0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0.35 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23l)'/%3E%3C/svg%3E");
+
+  color-scheme: light;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
+  background: var(--color-leather-dark);
+  font-family: var(--font-fell);
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ---------- Desk & book ---------- */
+
+.desk {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: max(10px, env(safe-area-inset-top)) max(10px, env(safe-area-inset-right))
+    max(10px, env(safe-area-inset-bottom)) max(10px, env(safe-area-inset-left));
+  background:
+    radial-gradient(ellipse at 50% 40%, rgb(90 52 26 / 0.55), transparent 70%),
+    var(--leather-grain),
+    linear-gradient(160deg, #2a1810, #120a05);
+}
+
+.book {
+  position: relative;
+  display: flex;
+  width: 100%;
+  height: 100%;
+  max-width: 1280px;
+  max-height: 960px;
+  padding: 10px;
+  border-radius: 10px;
+  background:
+    var(--leather-grain),
+    radial-gradient(ellipse at 30% 20%, #5a3520, transparent 60%),
+    linear-gradient(135deg, var(--color-leather), var(--color-leather-dark));
+  box-shadow:
+    0 30px 60px -10px rgb(0 0 0 / 0.75),
+    0 0 0 1px rgb(0 0 0 / 0.6),
+    inset 0 0 0 1px rgb(255 220 170 / 0.08),
+    inset 0 0 30px rgb(0 0 0 / 0.6);
+}
+
+/* Stacked page edges peeking out under the top page. */
+.book::before {
+  content: '';
+  position: absolute;
+  inset: 12px 6px 6px 12px;
+  border-radius: 4px;
+  background: repeating-linear-gradient(0deg, #d6bf8c 0 1px, #b99d66 1px 2px);
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
+}
+
+.page {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  background-color: var(--color-parchment);
+  background-image:
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgb(120 72 28 / 0.38) 100%),
+    radial-gradient(circle at 78% 82%, rgb(150 95 40 / 0.16) 0 7%, transparent 14%),
+    radial-gradient(circle at 18% 12%, rgb(150 95 40 / 0.12) 0 5%, transparent 11%),
+    var(--paper-mottle),
+    var(--paper-grain),
+    linear-gradient(170deg, #efdfb8, #e2c994 60%, #d9bd85);
+  background-size: auto, auto, auto, cover, 240px 240px, auto;
+  box-shadow: inset 0 0 40px rgb(110 65 20 / 0.35);
+}
+
+.page--left {
+  display: none;
+  border-radius: 6px 2px 2px 6px;
+}
+
+.page--right {
+  border-radius: 6px;
+}
+
+/* A two-page spread once there is room for it. */
+@media (min-width: 960px) and (min-aspect-ratio: 1/1) {
+  .page--left {
+    display: block;
+    box-shadow:
+      inset -28px 0 40px -18px rgb(70 38 10 / 0.55),
+      inset 0 0 40px rgb(110 65 20 / 0.3);
+  }
+  .page--right {
+    border-radius: 2px 6px 6px 2px;
+    box-shadow:
+      inset 28px 0 40px -18px rgb(70 38 10 / 0.55),
+      inset 0 0 40px rgb(110 65 20 / 0.3);
+  }
+}
+
+.page-inner {
+  position: relative;
+}
+
+.flyleaf-date {
+  font-style: italic;
+  font-size: 1.25rem;
+  color: var(--color-ink-faded);
+  opacity: 0.8;
+}
+
+.flyleaf-ornament {
+  font-size: 2.5rem;
+  color: var(--color-ink-faded);
+  opacity: 0.45;
+}
+
+.flyleaf-motto {
+  font-size: 1.35rem;
+  line-height: 1.6;
+  color: var(--color-ink-faded);
+  opacity: 0.6;
+}
+
+/* ---------- Writing ---------- */
+
+.handwriting-canvas {
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='28' height='28' viewBox='0 0 24 24' fill='none' stroke='%2326160c' stroke-width='1.4' stroke-linecap='round'%3E%3Cpath d='M20 3c-6 1-11 5-13.5 11.5L3 21'/%3E%3Cpath d='M20 3c.5 5-2.5 10-8.5 12.5-1.5.6-3 .8-4.5.9'/%3E%3C/svg%3E")
+      2 26,
+    crosshair;
+}
+
+.typed-ink {
+  font-family: var(--font-fell);
+  font-size: clamp(1.25rem, 1rem + 1vw, 1.6rem);
+  line-height: 1.7;
+  color: var(--color-ink);
+  caret-color: var(--color-ink);
+  text-shadow: 0 0 0.6px rgb(38 22 12 / 0.6);
+}
+
+.typed-ink::placeholder,
+.writing-hint {
+  font-style: italic;
+  color: var(--color-ink-faded);
+  opacity: 0.45;
+}
+
+.writing-hint {
+  font-size: 1.5rem;
+}
+
+/* ---------- The diary's replies ---------- */
+
+.ink-reply {
+  width: 100%;
+  font-family: var(--font-hand);
+  font-size: clamp(1.05rem, 0.85rem + 0.9vw, 1.45rem);
+  line-height: 2.2;
+  color: var(--color-ink);
+  overflow-wrap: break-word;
+}
+
+.ink-reply--faint {
+  color: var(--color-ink-faded);
+  opacity: 0.75;
+}
+
+.ink-letter {
+  display: inline;
+  animation: ink-bleed 900ms ease-out both;
+}
+
+@keyframes ink-bleed {
+  0% {
+    opacity: 0;
+    filter: blur(3px);
+    color: rgb(90 60 30 / 0.4);
+  }
+  60% {
+    opacity: 0.9;
+    filter: blur(0.4px);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+  }
+}
+
+.ink-blot {
+  width: 26px;
+  height: 26px;
+  margin: 0.6rem 0 0 0.25rem;
+  border-radius: 46% 54% 42% 58% / 55% 45% 55% 45%;
+  background: radial-gradient(circle at 40% 40%, #3b2414, var(--color-ink) 70%);
+  filter: blur(0.6px);
+  animation: blot-breathe 2.4s ease-in-out infinite;
+}
+
+@keyframes blot-breathe {
+  50% {
+    transform: scale(1.25) rotate(20deg);
+    border-radius: 58% 42% 55% 45% / 45% 58% 42% 55%;
+  }
+}
+
+/* ---------- Controls ---------- */
+
+.page-control {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border-radius: 999px;
+  color: var(--color-ink-faded);
+  opacity: 0.55;
+  transition:
+    opacity 200ms,
+    background-color 200ms;
+}
+
+.page-control:hover,
+.page-control:focus-visible {
+  opacity: 0.95;
+  background-color: rgb(90 60 30 / 0.1);
+  outline: none;
+}
+
+.wax-seal {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 58px;
+  height: 58px;
+  border-radius: 46% 54% 50% 50% / 52% 48% 52% 48%;
+  color: #f3d9b0;
+  background: radial-gradient(circle at 35% 30%, #a3352a, #6e1810 60%, #4a0d08);
+  box-shadow:
+    0 3px 6px rgb(0 0 0 / 0.35),
+    inset 0 0 0 4px rgb(0 0 0 / 0.12),
+    inset 0 2px 3px rgb(255 200 180 / 0.35);
+  transition:
+    transform 200ms,
+    opacity 300ms,
+    filter 300ms;
+}
+
+.wax-seal:hover:not(:disabled) {
+  transform: scale(1.06) rotate(-4deg);
+}
+
+.wax-seal:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.wax-seal:disabled {
+  opacity: 0.35;
+  filter: grayscale(0.6);
+  cursor: default;
+}
+
+.wax-seal:focus-visible {
+  outline: 2px solid var(--color-ink-faded);
+  outline-offset: 3px;
+}
+
+/* ---------- Cover ---------- */
+
+.cover-scene {
+  perspective: 1800px;
+  padding: max(10px, env(safe-area-inset-top)) 10px max(10px, env(safe-area-inset-bottom));
+  background: linear-gradient(160deg, #2a1810, #120a05);
+}
+
+.cover {
+  display: flex;
+  width: min(92vw, 520px);
+  height: min(86dvh, 720px);
+  padding: 22px;
+  border-radius: 8px 14px 14px 8px;
+  background:
+    var(--leather-grain),
+    radial-gradient(ellipse at 35% 25%, #6a4026, transparent 65%),
+    linear-gradient(135deg, #3f2615, #1a0f08);
+  box-shadow:
+    0 40px 80px -10px rgb(0 0 0 / 0.85),
+    inset 10px 0 18px -6px rgb(0 0 0 / 0.7),
+    inset 0 0 0 1px rgb(255 220 170 / 0.08);
+}
+
+.cover__frame {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.25rem;
+  border: 1px solid rgb(201 160 90 / 0.35);
+  border-radius: 6px;
+  box-shadow: inset 0 0 0 6px transparent, inset 0 0 0 7px rgb(201 160 90 / 0.18);
+  text-align: center;
+  color: #c9a05a;
+}
+
+.cover__ornament {
+  font-size: 2.75rem;
+  opacity: 0.7;
+}
+
+.cover__title {
+  font-size: clamp(2.25rem, 1.5rem + 3vw, 3.25rem);
+  line-height: 1.1;
+  letter-spacing: 0.04em;
+  color: #d9b36b;
+  text-shadow:
+    0 1px 0 rgb(0 0 0 / 0.8),
+    0 0 18px rgb(217 179 107 / 0.25);
+}
+
+.cover__subtitle {
+  font-style: italic;
+  font-size: 1.15rem;
+  opacity: 0.75;
+}
+
+.cover__open {
+  margin-top: 2rem;
+  padding: 0.6rem 1.6rem;
+  border: 1px solid rgb(201 160 90 / 0.55);
+  border-radius: 999px;
+  font-size: 1.15rem;
+  color: #e6c486;
+  transition:
+    background-color 200ms,
+    box-shadow 200ms;
+}
+
+.cover__open:hover,
+.cover__open:focus-visible {
+  outline: none;
+  background-color: rgb(201 160 90 / 0.12);
+  box-shadow: 0 0 22px rgb(217 179 107 / 0.25);
+}
+
+.cover__forget {
+  font-size: 0.95rem;
+  font-style: italic;
+  opacity: 0.5;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.cover__forget:hover,
+.cover__forget:focus-visible {
+  opacity: 0.85;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ink-letter {
+    animation: none;
+  }
+  .ink-blot {
+    animation: none;
+  }
+}

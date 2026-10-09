@@ -1,0 +1,20 @@
+{
+  "name": "enchanted-diary",
+  "private": true,
+  "description": "An AI-powered magical diary where handwritten or typed messages fade away like ink",
+  "workspaces": [
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "dev": "npm run dev --workspace server & npm run dev --workspace client",
+    "dev:client": "npm run dev --workspace client",
+    "dev:server": "npm run dev --workspace server",
+    "build": "npm run build --workspaces",
+    "test": "npm run test --workspaces",
+    "typecheck": "npm run typecheck --workspaces"
+  },
+  "engines": {
+    "node": ">=20.19"
+  }
+}

@@ -1,0 +1,22 @@
+# Render Blueprint for the Enchanted Diary API (https://render.com/docs/blueprint-spec)
+services:
+  - type: web
+    name: enchanted-diary-api
+    runtime: node
+    rootDir: server
+    buildCommand: npm install --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_VERSION
+        value: 22
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: OPENAI_MODEL
+        value: gpt-5.4-mini
+      - key: GOOGLE_CLOUD_VISION_API_KEY
+        sync: false
+      - key: VISION_LANGUAGE_HINTS
+        value: en-t-i0-handwrit
+      - key: ALLOWED_ORIGINS
+        sync: false
