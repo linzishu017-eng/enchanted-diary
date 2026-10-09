@@ -45,7 +45,7 @@ function whisperFor(error: unknown, stage: 'reading' | 'answering'): string {
   const code = error instanceof DiaryApiError ? error.code : '';
   if (code === 'handwriting_unavailable') return WHISPERS.noHandwriting;
   if (code === 'access_code_required') return WHISPERS.password;
-  if (code === 'rate_limited' || code === 'daily_limit') return WHISPERS.weary;
+  if (code === 'rate_limited' || code === 'daily_limit' || code === 'busy') return WHISPERS.weary;
   if (code === 'reply_refused') return WHISPERS.refused;
   if (code === 'recognition_failed' || (stage === 'reading' && code === 'invalid_image')) return WHISPERS.unreadable;
   return WHISPERS.lostInk;

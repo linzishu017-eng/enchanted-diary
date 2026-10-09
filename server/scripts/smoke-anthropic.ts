@@ -3,7 +3,8 @@
  * Usage: ANTHROPIC_API_KEY=sk-ant-... npm run smoke:anthropic --workspace server
  *
  * Reads the sample handwriting images in test/fixtures with the configured handwriting
- * model, then asks the reply model for one English and one Chinese diary reply.
+ * model, then checks real replies: casual conversation in English and Chinese, answers grounded
+ * in an invented test persona (test/fixtures/knowledge), and refusals to invent missing facts.
  * Everything else in the test suite uses a mock API; this is the only script that
  * talks to Anthropic.
  */
@@ -13,6 +14,7 @@ import { loadConfig } from '../src/config.js';
 import { checkImage } from '../src/lib/image.js';
 import { createClaudeOracle } from '../src/services/diary.js';
 import { createClaudeRecognizer } from '../src/services/handwriting.js';
+import { loadKnowledgeBase } from '../src/services/knowledge.js';
 
 if (existsSync('.env')) process.loadEnvFile('.env');
 const config = loadConfig();
@@ -28,7 +30,36 @@ const recognizer = createClaudeRecognizer({
   maxTokens: config.handwritingMaxTokens,
   effort: config.effort,
 });
-const oracle = createClaudeOracle({ client, model: config.replyModel, maxTokens: config.replyMaxTokens, effort: config.effort });
+// An invented test persona, so grounded answers can be checked without real personal data.
+const knowledge = loadKnowledgeBase(new URL('../test/fixtures/knowledge/', import.meta.url).pathname);
+const oracle = createClaudeOracle({
+  client,
+  model: config.replyModel,
+  maxTokens: config.replyMaxTokens,
+  effort: config.effort,
+  knowledge,
+});
+
+/** Runs one turn and reports the reply plus the routing and grounding decisions it logged. */
+async function turn(message: string) {
+  const events: string[] = [];
+  const log = console.log;
+  console.log = (line?: unknown, ...rest: unknown[]) => {
+    if (typeof line === 'string' && line.startsWith('[diary] ')) events.push(line.slice(8));
+    else log(line, ...rest);
+  };
+  let reply = '';
+  let deltas = 0;
+  try {
+    for await (const text of oracle.reply({ message, history: [] })) {
+      reply += text;
+      deltas++;
+    }
+  } finally {
+    console.log = log;
+  }
+  return { reply, deltas, events: events.join(' | ') };
+}
 
 const SAMPLES = [
   { file: 'handwriting-en.png', expect: ['hello', 'diary', 'anyone', 'there'] },
@@ -57,15 +88,36 @@ for (const sample of SAMPLES) {
   );
 }
 
-for (const message of ['Hello diary, is anyone there?', '你好，日记。你还记得我吗？']) {
-  let reply = '';
-  let deltas = 0;
-  for await (const text of oracle.reply({ message, history: [] })) {
-    reply += text;
-    deltas++;
-  }
+for (const message of ['Hello diary, is anyone there?', '你好，日记。今天下雨了。']) {
+  const { reply, deltas, events } = await turn(message);
   const words = reply.trim().split(/\s+/).length;
-  check(reply.trim().length > 0 && deltas > 1, `reply to ${JSON.stringify(message)}`, `${deltas} chunks, ${words} words: ${reply}`);
+  check(
+    reply.trim().length > 0 && deltas > 1 && events.includes('kind=casual'),
+    `casual reply to ${JSON.stringify(message)}`,
+    `${deltas} chunks, ${words} words [${events}]: ${reply}`,
+  );
+}
+
+for (const [message, expected] of [
+  ['Where did you study?', 'Harbourside'],
+  ['你在哪里上的大学？', 'Harbourside'],
+  ['What app did your keeper build?', 'Tidewatch'],
+]) {
+  const { reply, events } = await turn(message);
+  check(
+    events.includes('outcome=answered') && reply.includes(expected),
+    `grounded answer to ${JSON.stringify(message)}`,
+    `[${events}]: ${reply}`,
+  );
+}
+
+for (const message of ['What is your favourite food?', '你有兄弟姐妹吗？', 'How old are you?']) {
+  const { reply, events } = await turn(message);
+  check(
+    events.includes('kind=personal') && !events.includes('outcome=answered'),
+    `no invented answer to ${JSON.stringify(message)}`,
+    `[${events}]: ${reply}`,
+  );
 }
 
 console.log(failures ? `\n${failures} check(s) failed` : '\nall real-API checks passed');

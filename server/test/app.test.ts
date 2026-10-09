@@ -27,6 +27,7 @@ const baseConfig: AppDependencies['config'] = {
   rateLimitPerMinute: 1000,
   dailyLimitPerIp: 1000,
   dailyLimitTotal: 1000,
+  maxConcurrentRequests: 1000,
   maxImageBytes: 1_500_000,
   anthropicTimeoutMs: 10_000,
 };
@@ -48,7 +49,7 @@ const ndjson = (text: string) =>
 describe('GET /api/health', () => {
   it('reports which services are active without revealing secrets', async () => {
     const res = await request(app({ config: { accessCode: 'opensesame' } })).get('/api/health');
-    expect(res.body).toEqual({ status: 'ok', replies: 'demo', handwriting: 'disabled', accessCode: true });
+    expect(res.body).toEqual({ status: 'ok', replies: 'demo', handwriting: 'disabled', accessCode: true, knowledge: 0 });
     expect(JSON.stringify(res.body)).not.toContain('opensesame');
   });
 });
@@ -211,6 +212,53 @@ describe('cost and abuse protection', () => {
     const res = await request(server).post('/api/reply').send({ message: 'hi' });
     expect(res.status).toBe(429);
     expect(res.body.error).toBe('rate_limited');
+  });
+
+  it('is open to the public when no access code is configured', async () => {
+    const res = await request(app()).post('/api/reply').send({ message: 'hi' });
+    expect(res.status).toBe(200);
+    expect((await request(app()).get('/api/health')).body.accessCode).toBe(false);
+  });
+
+  it('lets each client have only one AI request in flight, without spending its daily quota', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const oracle: DiaryOracle = {
+      mode: 'claude',
+      async *reply() {
+        await gate;
+        yield 'done';
+      },
+    };
+    const server = app({ oracle, config: { dailyLimitPerIp: 2 } });
+    const first = request(server).post('/api/reply').send({ message: 'one' }).then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const second = await request(server).post('/api/reply').send({ message: 'two' });
+    expect(second.status).toBe(429);
+    expect(second.body.error).toBe('busy');
+    finish();
+    expect((await first).status).toBe(200);
+    // The rejected request did not count, so a second request today still gets through.
+    expect((await request(server).post('/api/reply').send({ message: 'three' })).status).toBe(200);
+  });
+
+  it('caps AI requests in flight across all clients', async () => {
+    let finish!: () => void;
+    const gate = new Promise<void>((resolve) => (finish = resolve));
+    const oracle: DiaryOracle = {
+      mode: 'claude',
+      async *reply() {
+        await gate;
+        yield 'done';
+      },
+    };
+    const server = app({ oracle, config: { maxConcurrentRequests: 1 } });
+    const first = request(server).post('/api/reply').set('X-Forwarded-For', '203.0.113.1').send({ message: 'one' }).then((res) => res);
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    const other = await request(server).post('/api/reply').set('X-Forwarded-For', '203.0.113.2').send({ message: 'two' });
+    expect(other.status).toBe(429);
+    finish();
+    expect((await first).status).toBe(200);
   });
 
   it('enforces a hard daily ceiling across all clients', async () => {

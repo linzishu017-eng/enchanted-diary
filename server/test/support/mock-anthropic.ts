@@ -12,7 +12,7 @@ export interface RecordedRequest {
   body: any;
 }
 
-export type Scenario =
+type Failure =
   | { kind: 'ok' }
   | { kind: 'status'; status: number; type: string }
   | { kind: 'refusal' }
@@ -20,8 +20,15 @@ export type Scenario =
   | { kind: 'hang' }
   | { kind: 'drop_mid_stream' };
 
+/** `only` limits a failure to streamed calls (replies) or structured calls (OCR, routing, grounding). */
+export type Scenario = Failure & { only?: 'stream' | 'structured' };
+
 export interface MockState {
   ocr: { text: string; unclear: boolean };
+  /** Structured answers for the reply pipeline, picked by the fields of the requested schema. */
+  route: { kind: 'casual' | 'personal'; search: string };
+  compose: { answerable: boolean; reply: string; citations: Array<{ id: string; quote: string }> };
+  verify: { supported: boolean; unsupported: string[] };
   scenario: Scenario;
   /** Builds the streamed reply from the request; defaults to an echo the tests can assert on. */
   reply: (body: any) => string;
@@ -50,10 +57,26 @@ function message(content: any[], stopReason: string) {
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+const DEFAULTS = () => ({
+  ocr: { text: 'Hello diary', unclear: false },
+  route: { kind: 'casual' as const, search: '' },
+  compose: { answerable: false, reply: 'That page is sealed.', citations: [] },
+  verify: { supported: true, unsupported: [] },
+});
+
+/** Which structured answer a non-streamed request is asking for, judged by its JSON schema. */
+function structuredAnswer(body: any, state: MockState): object {
+  const fields = body.output_config?.format?.schema?.properties ?? {};
+  if ('kind' in fields) return state.route;
+  if ('answerable' in fields) return state.compose;
+  if ('supported' in fields) return state.verify;
+  return state.ocr;
+}
+
 export async function startMockAnthropic(port = 0) {
   const requests: RecordedRequest[] = [];
   const state: MockState = {
-    ocr: { text: 'Hello diary', unclear: false },
+    ...DEFAULTS(),
     scenario: { kind: 'ok' },
     reply: defaultReply,
     chunkDelayMs: 5,
@@ -70,14 +93,15 @@ export async function startMockAnthropic(port = 0) {
     // Test control endpoint (only used by the e2e suite).
     if (req.url === '/__mock/state' && req.method === 'POST') {
       const patch = JSON.parse(raw || '{}');
-      if (patch.ocr) state.ocr = patch.ocr;
-      if (patch.scenario) state.scenario = patch.scenario;
+      for (const key of ['ocr', 'route', 'compose', 'verify', 'scenario'] as const) {
+        if (patch[key]) (state as any)[key] = patch[key];
+      }
       res.writeHead(204).end();
       return;
     }
     if (req.url === '/__mock/reset' && req.method === 'POST') {
       requests.length = 0;
-      state.ocr = { text: 'Hello diary', unclear: false };
+      Object.assign(state, DEFAULTS());
       state.scenario = { kind: 'ok' };
       res.writeHead(204).end();
       return;
@@ -89,7 +113,8 @@ export async function startMockAnthropic(port = 0) {
 
     const body = raw ? JSON.parse(raw) : {};
     requests.push({ path: req.url ?? '', headers: req.headers, body });
-    const scenario = state.scenario;
+    const applies = !state.scenario.only || state.scenario.only === (body.stream ? 'stream' : 'structured');
+    const scenario: Failure = applies ? state.scenario : { kind: 'ok' };
 
     if (scenario.kind === 'status') {
       res
@@ -101,7 +126,7 @@ export async function startMockAnthropic(port = 0) {
 
     if (!body.stream) {
       const stop = scenario.kind === 'refusal' ? 'refusal' : scenario.kind === 'max_tokens' ? 'max_tokens' : 'end_turn';
-      const text = scenario.kind === 'ok' ? JSON.stringify(state.ocr) : '';
+      const text = scenario.kind === 'ok' ? JSON.stringify(structuredAnswer(body, state)) : '';
       res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify(message([{ type: 'text', text }], stop)));
       return;
     }
