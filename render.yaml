@@ -3,6 +3,8 @@ services:
   - type: web
     name: enchanted-diary-api
     runtime: node
+    # Without an explicit plan, Render creates a paid instance.
+    plan: free
     rootDir: server
     buildCommand: npm install --include=dev && npm run build
     startCommand: npm start
@@ -20,7 +22,18 @@ services:
         value: claude-haiku-5-5
       - key: CLAUDE_HANDWRITING_MODEL
         value: claude-haiku-5-5
+      - key: CLAUDE_EFFORT
+        value: low
+      - key: REPLY_MAX_TOKENS
+        value: 1024
+      - key: HANDWRITING_MAX_TOKENS
+        value: 1024
+      # Conservative spend limits; raise them once real usage is known.
+      - key: RATE_LIMIT_PER_MINUTE
+        value: 6
+      - key: DAILY_LIMIT_PER_IP
+        value: 100
       - key: DAILY_LIMIT_TOTAL
-        value: 2000
+        value: 300
       - key: DIARY_ACCESS_CODE
         sync: false
