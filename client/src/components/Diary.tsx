@@ -1,15 +1,21 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { DiaryApiError, recognizeHandwriting, streamReply, type DiaryTurn } from '../lib/api';
+import { DiaryApiError, fetchHealth, recognizeHandwriting, streamReply, type DiaryTurn, type Recognition } from '../lib/api';
 import { saveMemories } from '../lib/memory';
+import { useSettings } from '../lib/settings';
 import { HandwritingCanvas, type HandwritingCanvasHandle } from './HandwritingCanvas';
 import { EraseIcon, KeysIcon, QuillIcon, UndoIcon } from './Icons';
 import { InkReply } from './InkReply';
+import { ReadBack } from './ReadBack';
+import { SettingsRibbon } from './SettingsRibbon';
 import { VanishingText } from './VanishingText';
 
 type Mode = 'handwriting' | 'typing';
-/** composing → vanishing → listening → replying → replied (→ composing on the next stroke) */
-type Phase = 'composing' | 'vanishing' | 'listening' | 'replying' | 'replied';
+/**
+ * composing → vanishing → (reviewing →) listening → replying → replied (→ composing on the next stroke).
+ * "reviewing" shows what the diary read from handwriting so it can be corrected.
+ */
+type Phase = 'composing' | 'vanishing' | 'reviewing' | 'listening' | 'replying' | 'replied';
 
 interface Reply {
   id: number;
@@ -19,7 +25,7 @@ interface Reply {
 }
 
 const VANISH_MS = 2600;
-/** Like the diary in the films, a pause in the writing is taken as the end of the message. */
+/** With auto-submit on, a pause this long after the last stroke ends the message. */
 const PAUSE_TO_SUBMIT_MS = 3500;
 const MODE_KEY = 'enchanted-diary:mode';
 
@@ -29,7 +35,21 @@ const WHISPERS = {
     'My eyes cannot make out handwriting here. Touch the little keys above and write to me that way.',
   lostInk: 'The ink would not reach me. Something stands between us — try again in a moment.',
   silent: 'I… cannot find the words just now. Write to me again.',
+  password: 'I answer only to those who know the word. Write it on the slip behind my ribbon.',
+  weary: 'The ink must rest. Return to me a little later.',
+  refused: 'Some things I will not write. Ask me something else.',
 } as const;
+
+/** The diary's own way of explaining what went wrong. */
+function whisperFor(error: unknown, stage: 'reading' | 'answering'): string {
+  const code = error instanceof DiaryApiError ? error.code : '';
+  if (code === 'handwriting_unavailable') return WHISPERS.noHandwriting;
+  if (code === 'access_code_required') return WHISPERS.password;
+  if (code === 'rate_limited' || code === 'daily_limit') return WHISPERS.weary;
+  if (code === 'reply_refused') return WHISPERS.refused;
+  if (code === 'recognition_failed' || (stage === 'reading' && code === 'invalid_image')) return WHISPERS.unreadable;
+  return WHISPERS.lostInk;
+}
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -58,6 +78,12 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   const [vanishingText, setVanishingText] = useState<string | null>(null);
   const [canvasVanishing, setCanvasVanishing] = useState(false);
   const [reply, setReply] = useState<Reply | null>(null);
+  const [readBack, setReadBack] = useState<Recognition | null>(null);
+  const [settings, updateSettings] = useSettings();
+  const [settingsOpen, setSettingsOpen] = useState(false);
+  const [needsAccessCode, setNeedsAccessCode] = useState(false);
+  const settingsRef = useRef(settings);
+  settingsRef.current = settings;
 
   const canvas = useRef<HandwritingCanvasHandle>(null);
   const textarea = useRef<HTMLTextAreaElement>(null);
@@ -67,6 +93,12 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   const inFlight = useRef<AbortController | null>(null);
 
   useEffect(() => () => inFlight.current?.abort(), []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetchHealth(controller.signal).then((health) => setNeedsAccessCode(Boolean(health?.accessCode)));
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     try {
@@ -88,8 +120,16 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   const cancelPause = useCallback(() => window.clearTimeout(pauseTimer.current), []);
   const armPause = useCallback(() => {
     window.clearTimeout(pauseTimer.current);
-    pauseTimer.current = window.setTimeout(() => submitRef.current(), PAUSE_TO_SUBMIT_MS);
+    if (!settingsRef.current.autoSubmit) return;
+    pauseTimer.current = window.setTimeout(() => {
+      // Never take the page while the pen is still on it.
+      if (canvas.current?.isWriting()) return;
+      submitRef.current();
+    }, PAUSE_TO_SUBMIT_MS);
   }, []);
+  useEffect(() => {
+    if (!settings.autoSubmit) window.clearTimeout(pauseTimer.current);
+  }, [settings.autoSubmit]);
   useEffect(() => cancelPause, [cancelPause]);
 
   /** The diary's previous answer sinks back into the page when new writing begins. */
@@ -103,9 +143,57 @@ export function Diary({ memories, onMemoriesChange }: Props) {
     setPhase('replying');
   };
 
+  const whisperError = (error: unknown, stage: 'reading' | 'answering') => {
+    if (error instanceof DiaryApiError && error.code === 'access_code_required') {
+      setNeedsAccessCode(true);
+      setSettingsOpen(true);
+    }
+    whisper(whisperFor(error, stage));
+  };
+
+  /** Streams the diary's answer onto the page and remembers the exchange. */
+  const answer = async (message: string, controller: AbortController) => {
+    setPhase('listening');
+    const id = ++replyId.current;
+    let written = '';
+    const remember = (text: string) =>
+      onMemoriesChange(saveMemories([...memoriesRef.current, { role: 'writer', text: message }, { role: 'diary', text }]));
+
+    try {
+      const full = await streamReply(
+        message,
+        memoriesRef.current,
+        (fragment) => {
+          if (!written) {
+            setPhase('replying');
+            setReply({ id, text: '', complete: false, tone: 'diary' });
+          }
+          written += fragment;
+          setReply((r) => (r?.id === id ? { ...r, text: r.text + fragment } : r));
+        },
+        controller.signal,
+      );
+      if (!full.trim()) {
+        whisper(WHISPERS.silent);
+        return;
+      }
+      setReply((r) => (r?.id === id ? { ...r, complete: true } : r));
+      remember(full.trim());
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      if (written.trim()) {
+        // Keep (and remember) whatever the diary managed to write before it was interrupted.
+        setReply((r) => (r?.id === id ? { ...r, text: `${r.text.trimEnd()}…`, complete: true } : r));
+        remember(`${written.trim()}…`);
+      } else {
+        whisperError(error, 'answering');
+      }
+    }
+  };
+
   const submit = async () => {
     cancelPause();
-    if (!canSubmit) return;
+    if (!canSubmit || canvas.current?.isWriting()) return;
 
     let image: string | null = null;
     let typed: string | null = null;
@@ -120,6 +208,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
     }
 
     setReply(null);
+    setSettingsOpen(false);
     setPhase('vanishing');
     inFlight.current?.abort();
     const controller = new AbortController();
@@ -131,63 +220,48 @@ export function Diary({ memories, onMemoriesChange }: Props) {
       setVanishingText(null);
     });
 
-    let message = typed;
-    if (image) {
-      try {
-        message = await recognizeHandwriting(image, controller.signal);
-      } catch (error) {
-        if (controller.signal.aborted) return;
-        await vanished;
-        whisper(
-          error instanceof DiaryApiError && error.code === 'handwriting_unavailable'
-            ? WHISPERS.noHandwriting
-            : WHISPERS.lostInk,
-        );
-        return;
-      }
+    if (typed !== null) {
+      await vanished;
+      if (!controller.signal.aborted) await answer(typed, controller);
+      return;
+    }
+
+    let recognition: Recognition;
+    try {
+      recognition = await recognizeHandwriting(image!, controller.signal);
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      await vanished;
+      whisperError(error, 'reading');
+      return;
     }
 
     await vanished;
     if (controller.signal.aborted) return;
-    if (!message) {
+    if (!recognition.text) {
       whisper(WHISPERS.unreadable);
       return;
     }
 
-    setPhase('listening');
-    const id = ++replyId.current;
-    let started = false;
-    try {
-      const full = await streamReply(
-        message,
-        memoriesRef.current,
-        (fragment) => {
-          if (!started) {
-            started = true;
-            setPhase('replying');
-            setReply({ id, text: '', complete: false, tone: 'diary' });
-          }
-          setReply((r) => (r?.id === id ? { ...r, text: r.text + fragment } : r));
-        },
-        controller.signal,
-      );
-      if (!full.trim()) {
-        whisper(WHISPERS.silent);
-        return;
-      }
-      setReply((r) => (r?.id === id ? { ...r, complete: true } : r));
-      onMemoriesChange(
-        saveMemories([...memoriesRef.current, { role: 'writer', text: message }, { role: 'diary', text: full.trim() }]),
-      );
-    } catch {
-      if (controller.signal.aborted) return;
-      if (started) {
-        // Keep whatever the diary managed to write before it was interrupted.
-        setReply((r) => (r?.id === id ? { ...r, complete: true } : r));
-      } else {
-        whisper(WHISPERS.lostInk);
-      }
+    const { review } = settingsRef.current;
+    if (review === 'always' || (review === 'unsure' && recognition.unclear)) {
+      setReadBack(recognition);
+      setPhase('reviewing');
+      return;
     }
+    await answer(recognition.text, controller);
+  };
+
+  const confirmReadBack = (text: string) => {
+    setReadBack(null);
+    const controller = new AbortController();
+    inFlight.current = controller;
+    void answer(text, controller);
+  };
+
+  const rewrite = () => {
+    setReadBack(null);
+    setPhase('composing');
   };
 
   submitRef.current = () => void submit();
@@ -220,10 +294,19 @@ export function Diary({ memories, onMemoriesChange }: Props) {
 
   return (
     <div className="writing-surface relative h-full w-full">
+      <SettingsRibbon
+        open={settingsOpen}
+        onOpenChange={setSettingsOpen}
+        settings={settings}
+        onChange={updateSettings}
+        needsAccessCode={needsAccessCode}
+      />
+
       <button
         type="button"
         className="page-control page-control--corner absolute top-2 right-2 z-20"
         onClick={toggleMode}
+        disabled={phase === 'reviewing'}
         aria-label={mode === 'handwriting' ? 'Switch to typing' : 'Switch to handwriting'}
         title={mode === 'handwriting' ? 'Type instead' : 'Write by hand'}
       >
@@ -295,6 +378,15 @@ export function Diary({ memories, onMemoriesChange }: Props) {
               role="status"
             />
           )}
+          {readBack && (
+            <ReadBack
+              key="read-back"
+              text={readBack.text}
+              unclear={readBack.unclear}
+              onConfirm={confirmReadBack}
+              onRewrite={rewrite}
+            />
+          )}
           {reply && (
             <InkReply
               key={reply.id}
@@ -340,7 +432,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
           onClick={() => void submit()}
           disabled={!canSubmit}
           aria-label="Give your words to the diary"
-          title="Give your words to the diary (or simply pause)"
+          title={settings.autoSubmit ? 'Give your words to the diary (or simply pause)' : 'Give your words to the diary'}
         >
           <QuillIcon width={20} height={20} />
         </button>

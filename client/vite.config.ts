@@ -10,7 +10,8 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      registerType: 'autoUpdate',
+      // 'prompt' lets src/lib/pwa.ts choose when to swap in a new version (never mid-writing).
+      registerType: 'prompt',
       includeAssets: ['favicon.svg', 'icons/apple-touch-icon.png'],
       manifest: {
         name: 'Enchanted Diary',
@@ -32,12 +33,16 @@ export default defineConfig({
       workbox: {
         globPatterns: ['**/*.{js,css,html,svg,png,woff2}'],
         navigateFallbackDenylist: [/^\/api\//],
+        cleanupOutdatedCaches: true,
       },
     }),
   ],
+  define: {
+    __BUILD_ID__: JSON.stringify(process.env.BUILD_ID ?? new Date().toISOString()),
+  },
   server: {
     proxy: {
-      '/api': 'http://localhost:8787',
+      '/api': process.env.VITE_DEV_API_PROXY ?? 'http://localhost:8787',
     },
   },
   test: {

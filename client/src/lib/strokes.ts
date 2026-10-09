@@ -94,9 +94,10 @@ export function strokeBounds(strokes: Stroke[]): Bounds | null {
 
 /**
  * Renders the strokes as crisp black ink on white, cropped to the writing, which is what
- * OCR engines read best. Returns a PNG data URL, or null if nothing has been written.
+ * OCR engines read best. The long edge stays within 1568px, the size Claude reads images at
+ * without downscaling. Returns a PNG data URL, or null if nothing has been written.
  */
-export function exportForRecognition(strokes: Stroke[], maxSide = 1600): string | null {
+export function exportForRecognition(strokes: Stroke[], maxSide = 1568): string | null {
   const bounds = strokeBounds(strokes);
   if (!bounds) return null;
 

@@ -434,3 +434,146 @@ body {
     animation: none;
   }
 }
+
+/* ---------- Ribbon bookmark & settings slip ---------- */
+
+.ribbon {
+  width: 14px;
+  height: 34px;
+  background: linear-gradient(90deg, #3a1712, #5a241b 50%, #3a1712);
+  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%);
+  opacity: 0.72;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.4);
+  transition:
+    height 300ms,
+    opacity 300ms;
+}
+
+.ribbon:hover,
+.ribbon:focus-visible,
+.ribbon[aria-expanded='true'] {
+  height: 40px;
+  opacity: 0.9;
+  outline: none;
+}
+
+.settings-slip {
+  color-scheme: light;
+  width: min(280px, calc(100% - 24px));
+  padding: 14px 16px 10px;
+  font-family: var(--font-fell);
+  font-size: 0.95rem;
+  line-height: 1.35;
+  color: var(--color-ink);
+  background:
+    radial-gradient(ellipse at 50% 50%, transparent 55%, rgb(110 70 28 / 0.25) 100%),
+    var(--paper-grain),
+    #e2cf9f;
+  background-size: auto, 220px 220px, auto;
+  border-radius: 2px;
+  box-shadow:
+    0 6px 14px rgb(40 22 8 / 0.35),
+    0 1px 2px rgb(40 22 8 / 0.3);
+  transform: rotate(-0.6deg);
+}
+
+.settings-row {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0 0 10px;
+  padding: 0;
+  border: 0;
+}
+
+.settings-row--column {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.settings-row legend {
+  margin-bottom: 4px;
+}
+
+.settings-choice {
+  display: inline-flex;
+  gap: 5px;
+  align-items: center;
+  font-style: italic;
+  color: var(--color-ink-faded);
+}
+
+.settings-slip input[type='checkbox'],
+.settings-slip input[type='radio'] {
+  margin-top: 3px;
+  accent-color: #4a2a17;
+}
+
+.settings-input {
+  width: 100%;
+  padding: 2px 0;
+  font: inherit;
+  color: var(--color-ink);
+  background: transparent;
+  border-bottom: 1px solid rgb(74 50 32 / 0.45);
+  outline: none;
+}
+
+.settings-close {
+  display: block;
+  margin-left: auto;
+  font-style: italic;
+  color: var(--color-ink-faded);
+  opacity: 0.7;
+}
+
+/* ---------- Read-back of recognized handwriting ---------- */
+
+.read-back__prompt {
+  font-family: var(--font-copperplate);
+  font-size: clamp(1rem, 0.9rem + 0.6vw, 1.3rem);
+  color: var(--color-ink-faded);
+  opacity: 0.85;
+  filter: url(#ink-rough);
+}
+
+.read-back__text {
+  display: block;
+  width: 100%;
+  margin: 6px 0 4px;
+  padding: 0 0 2px;
+  resize: none;
+  overflow: hidden;
+  background: transparent;
+  border-bottom: 1px dashed rgb(74 50 32 / 0.3);
+  outline: none;
+  opacity: 0.78;
+}
+
+.read-back__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  font-family: var(--font-fell);
+  font-style: italic;
+  font-size: 1rem;
+  color: var(--color-ink-faded);
+}
+
+.read-back__actions button {
+  padding: 6px 0;
+  opacity: 0.75;
+  text-decoration: underline;
+  text-decoration-color: rgb(74 50 32 / 0.3);
+  text-underline-offset: 4px;
+}
+
+.read-back__actions button:hover,
+.read-back__actions button:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
+.read-back__actions button:disabled {
+  opacity: 0.3;
+}

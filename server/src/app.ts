@@ -4,17 +4,32 @@ import rateLimit from 'express-rate-limit';
 import helmet from 'helmet';
 import { z } from 'zod';
 import type { Config } from './config.js';
+import { toPublicError } from './errors.js';
+import { accessCodeGuard, dailyQuota, originGuard } from './guards.js';
+import { checkImage, ImageRejected } from './lib/image.js';
+import { describeError, logEvent } from './log.js';
 import type { DiaryOracle } from './services/diary.js';
-import { HandwritingError, type HandwritingRecognizer } from './services/handwriting.js';
+import type { HandwritingRecognizer } from './services/handwriting.js';
 
 export interface AppDependencies {
-  config: Pick<Config, 'allowedOrigins' | 'rateLimitPerMinute'>;
+  config: Pick<
+    Config,
+    | 'allowedOrigins'
+    | 'production'
+    | 'accessCode'
+    | 'rateLimitPerMinute'
+    | 'dailyLimitPerIp'
+    | 'dailyLimitTotal'
+    | 'maxImageBytes'
+    | 'anthropicTimeoutMs'
+  >;
   oracle: DiaryOracle;
   recognizer?: HandwritingRecognizer;
 }
 
 const MAX_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_TURNS = 20;
+const MAX_HISTORY_CHARS = 12_000;
 
 const replySchema = z.object({
   message: z.string().trim().min(1).max(MAX_MESSAGE_LENGTH),
@@ -27,17 +42,21 @@ const replySchema = z.object({
     )
     .max(100)
     .default([])
-    .transform((turns) => turns.filter((turn) => turn.text.trim()).slice(-MAX_HISTORY_TURNS)),
+    .transform((turns) => {
+      // Keep the most recent turns that fit the character budget, to bound input cost.
+      const kept = turns.filter((turn) => turn.text.trim()).slice(-MAX_HISTORY_TURNS);
+      let budget = MAX_HISTORY_CHARS;
+      let start = kept.length;
+      while (start > 0 && budget - kept[start - 1].text.length >= 0) budget -= kept[--start].text.length;
+      return kept.slice(start);
+    }),
 });
 
-const recognizeSchema = z.object({
-  // A PNG or JPEG data URL, or bare base64. ~4 MB of base64 is plenty for a page of ink.
-  image: z
-    .string()
-    .max(4_000_000)
-    .transform((value) => value.replace(/^data:image\/(png|jpeg);base64,/, ''))
-    .refine((value) => /^[A-Za-z0-9+/]+={0,2}$/.test(value), 'image must be base64 encoded'),
-});
+const recognizeSchema = z.object({ image: z.string().min(1) });
+
+function validationError(error: z.ZodError) {
+  return { error: 'invalid_request', message: z.prettifyError(error) };
+}
 
 export function createApp({ config, oracle, recognizer }: AppDependencies) {
   const app = express();
@@ -46,86 +65,116 @@ export function createApp({ config, oracle, recognizer }: AppDependencies) {
 
   app.use(helmet());
   app.use(
+    '/api',
     cors({
-      origin: config.allowedOrigins.length > 0 ? config.allowedOrigins : true,
+      origin: config.allowedOrigins.length > 0 ? config.allowedOrigins : !config.production,
       methods: ['GET', 'POST'],
+      allowedHeaders: ['Content-Type', 'X-Diary-Key'],
+      maxAge: 600,
     }),
   );
-  app.use(express.json({ limit: '5mb' }));
+  app.use('/api', originGuard(config));
 
-  const limiter = rateLimit({
+  const perMinute = rateLimit({
     windowMs: 60_000,
     limit: config.rateLimitPerMinute,
     standardHeaders: 'draft-8',
     legacyHeaders: false,
     message: { error: 'rate_limited', message: 'The ink needs a moment to dry. Try again shortly.' },
   });
+  const ai = [perMinute, accessCodeGuard(config), dailyQuota(config)];
+
+  // Abort upstream work when the client goes away or the deadline passes.
+  const deadline = (res: express.Response) => {
+    const controller = new AbortController();
+    res.on('close', () => controller.abort());
+    return AbortSignal.any([controller.signal, AbortSignal.timeout(config.anthropicTimeoutMs + 5_000)]);
+  };
 
   app.get('/api/health', (_req, res) => {
     res.json({
       status: 'ok',
       replies: oracle.mode,
       handwriting: recognizer ? 'enabled' : 'disabled',
+      accessCode: Boolean(config.accessCode),
     });
   });
 
-  app.post('/api/recognize', limiter, async (req, res) => {
+  // Base64 inflates by 4/3; allow a little room for the JSON envelope.
+  const imageBody = express.json({ limit: Math.ceil(config.maxImageBytes * 1.37) + 1024 });
+  app.post('/api/recognize', imageBody, ...ai, async (req, res) => {
     if (!recognizer) {
-      res.status(501).json({
+      res.status(503).json({
         error: 'handwriting_unavailable',
-        message: 'Handwriting recognition is not configured on this server.',
+        message: 'Handwriting recognition needs ANTHROPIC_API_KEY to be set on the server.',
       });
       return;
     }
-
     const parsed = recognizeSchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'invalid_request', message: z.prettifyError(parsed.error) });
+      res.status(400).json(validationError(parsed.error));
+      return;
+    }
+
+    let image;
+    try {
+      image = checkImage(parsed.data.image, config.maxImageBytes);
+    } catch (error) {
+      if (!(error instanceof ImageRejected)) throw error;
+      res.status(error.message.includes('larger') ? 413 : 400).json({ error: 'invalid_image', message: error.message });
       return;
     }
 
     try {
-      const text = await recognizer.recognize(parsed.data.image);
-      res.json({ text });
+      const result = await recognizer.recognize(image, deadline(res));
+      logEvent('recognized', { bytes: image.bytes, chars: result.text.length, unclear: String(result.unclear) });
+      res.json(result);
     } catch (error) {
-      console.error('Handwriting recognition failed:', error);
-      const status = error instanceof HandwritingError ? error.status : 502;
-      res.status(status).json({ error: 'recognition_failed', message: 'The ink could not be read.' });
+      if (res.headersSent || res.destroyed) return;
+      const failure = toPublicError(error);
+      logEvent('recognize_failed', { code: failure.code, ...describeError(error) });
+      res.status(failure.status).json({ error: failure.code, message: failure.message });
     }
   });
 
   /**
    * Streams the diary's reply as newline-delimited JSON:
    *   {"type":"delta","text":"..."}  (repeated)
-   *   {"type":"done"} | {"type":"error","message":"..."}
+   *   {"type":"done"} | {"type":"error","code":"...","message":"..."}
    */
-  app.post('/api/reply', limiter, async (req, res) => {
+  app.post('/api/reply', express.json({ limit: '64kb' }), ...ai, async (req, res) => {
     const parsed = replySchema.safeParse(req.body);
     if (!parsed.success) {
-      res.status(400).json({ error: 'invalid_request', message: z.prettifyError(parsed.error) });
+      res.status(400).json(validationError(parsed.error));
       return;
     }
 
-    const controller = new AbortController();
-    res.on('close', () => controller.abort());
-
+    const signal = deadline(res);
     res.status(200);
     res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
+    res.setHeader('Cache-Control', 'no-store, no-transform');
     res.setHeader('X-Accel-Buffering', 'no');
     res.flushHeaders();
 
     const send = (payload: object) => res.write(`${JSON.stringify(payload)}\n`);
-
+    let chars = 0;
     try {
-      for await (const text of oracle.reply({ ...parsed.data, signal: controller.signal })) {
-        if (text) send({ type: 'delta', text });
+      for await (const text of oracle.reply({ ...parsed.data, signal })) {
+        if (!text) continue;
+        chars += text.length;
+        send({ type: 'delta', text });
       }
       send({ type: 'done' });
+      logEvent('replied', { mode: oracle.mode, chars });
     } catch (error) {
-      if (!controller.signal.aborted) {
-        console.error('Diary reply failed:', error);
-        send({ type: 'error', message: 'The diary has fallen silent.' });
+      if (res.destroyed) {
+        logEvent('reply_aborted', { chars });
+      } else {
+        const failure = signal.aborted
+          ? { code: 'ai_timeout', message: 'The diary took too long to answer.' }
+          : toPublicError(error);
+        logEvent('reply_failed', { code: failure.code, chars, ...describeError(error) });
+        send({ type: 'error', code: failure.code, message: failure.message });
       }
     } finally {
       res.end();
@@ -138,8 +187,9 @@ export function createApp({ config, oracle, recognizer }: AppDependencies) {
 
   const errorHandler: ErrorRequestHandler = (error, _req, res, _next) => {
     const status = typeof error?.status === 'number' ? error.status : 500;
-    if (status >= 500) console.error(error);
-    res.status(status).json({ error: status === 413 ? 'too_large' : 'server_error' });
+    if (status >= 500) logEvent('unhandled_error', describeError(error));
+    const code = status === 413 ? 'too_large' : status === 400 ? 'invalid_request' : 'server_error';
+    res.status(status).json({ error: code });
   };
   app.use(errorHandler);
 

@@ -12,6 +12,8 @@ export interface HandwritingCanvasHandle {
   clear(): void;
   undo(): void;
   isEmpty(): boolean;
+  /** True while a pen, finger or mouse button is down on the page. */
+  isWriting(): boolean;
   /** PNG data URL of the ink, cropped and high-contrast for OCR. */
   exportImage(): string | null;
 }
@@ -88,6 +90,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(func
         onInkChange?.(strokes.current.length > 0);
       },
       isEmpty: () => strokes.current.length === 0,
+      isWriting: () => active.current !== null,
       exportImage: () => exportForRecognition(strokes.current),
     }),
     [redraw, onInkChange],

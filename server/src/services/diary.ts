@@ -1,4 +1,5 @@
-import OpenAI from 'openai';
+import type Anthropic from '@anthropic-ai/sdk';
+import type { Effort } from '../config.js';
 
 export interface DiaryTurn {
   role: 'writer' | 'diary';
@@ -12,9 +13,17 @@ export interface DiaryReplyRequest {
 }
 
 export interface DiaryOracle {
-  readonly mode: 'openai' | 'demo';
+  readonly mode: 'claude' | 'demo';
   /** Yields the reply in pieces as soon as they are available. */
   reply(request: DiaryReplyRequest): AsyncIterable<string>;
+}
+
+/** Claude declined to answer. Partial text, if any, has already been yielded. */
+export class ReplyRefused extends Error {
+  constructor() {
+    super('The model declined to reply');
+    this.name = 'ReplyRefused';
+  }
 }
 
 export const DIARY_INSTRUCTIONS = `You are an enchanted diary — an old leather-bound book whose pages remember everyone who has ever written in them. Someone is writing to you in ink, and your answers appear on the parchment in your own hand.
@@ -35,44 +44,47 @@ Care:
 - If the writer seems in danger or distress, set the mystery aside, respond with sincere kindness, and encourage them to reach out to someone they trust or to local emergency services.
 - Never encourage harm.`;
 
-export function createOpenAIOracle(options: {
-  apiKey: string;
-  model: string;
-  reasoningEffort?: 'minimal' | 'low' | 'medium' | 'high';
-  client?: OpenAI;
-}): DiaryOracle {
-  const client = options.client ?? new OpenAI({ apiKey: options.apiKey });
+/** Maps the diary's memory onto Messages API turns, which must begin with the writer. */
+export function toMessages(history: DiaryTurn[], message: string): Anthropic.MessageParam[] {
+  const start = history.findIndex((turn) => turn.role === 'writer');
+  const messages: Anthropic.MessageParam[] = (start === -1 ? [] : history.slice(start)).map((turn) => ({
+    role: turn.role === 'writer' ? 'user' : 'assistant',
+    content: turn.text,
+  }));
+  messages.push({ role: 'user', content: message });
+  return messages;
+}
 
+export function createClaudeOracle(options: {
+  client: Anthropic;
+  model: string;
+  maxTokens: number;
+  effort: Effort;
+}): DiaryOracle {
   return {
-    mode: 'openai',
+    mode: 'claude',
     async *reply({ message, history, signal }) {
-      const stream = await client.responses.create(
+      const stream = options.client.messages.stream(
         {
           model: options.model,
-          instructions: DIARY_INSTRUCTIONS,
-          input: [
-            ...history.map((turn) => ({
-              role: turn.role === 'writer' ? ('user' as const) : ('assistant' as const),
-              content: turn.text,
-            })),
-            { role: 'user' as const, content: message },
-          ],
-          max_output_tokens: 800,
-          ...(options.reasoningEffort && { reasoning: { effort: options.reasoningEffort } }),
-          stream: true,
+          max_tokens: options.maxTokens,
+          system: DIARY_INSTRUCTIONS,
+          output_config: { effort: options.effort },
+          messages: toMessages(history, message),
         },
         { signal },
       );
 
       for await (const event of stream) {
-        if (event.type === 'response.output_text.delta') {
-          yield event.delta;
-        } else if (event.type === 'error') {
-          throw new Error(event.message);
-        } else if (event.type === 'response.failed') {
-          throw new Error(event.response.error?.message ?? 'The response failed');
+        if (event.type === 'content_block_delta' && event.delta.type === 'text_delta') {
+          yield event.delta.text;
         }
       }
+
+      const final = await stream.finalMessage();
+      if (final.stop_reason === 'refusal') throw new ReplyRefused();
+      // A reply cut off by the token cap trails away rather than stopping mid-word.
+      if (final.stop_reason === 'max_tokens') yield '…';
     },
   };
 }
@@ -83,7 +95,7 @@ const DEMO_REPLIES: Array<{ match: RegExp; reply: string }> = [
     reply: 'A fine name. I shall remember it, as I remember all who write here. What brings you to my pages?',
   },
   {
-    match: /\b(hello|hi|hey|greetings|good (morning|evening|afternoon))\b/i,
+    match: /\b(hello|hi|hey|greetings|good (morning|evening|afternoon))\b|你好|您好/i,
     reply: 'Hello. It has been a long time since anyone wrote in me. Tell me — what is your name?',
   },
   {
@@ -95,7 +107,7 @@ const DEMO_REPLIES: Array<{ match: RegExp; reply: string }> = [
     reply: 'Ink can carry heavy things. Write them here, and let the page hold them for a while. You are not as alone as you think.',
   },
   {
-    match: /\?\s*$/,
+    match: /[?？]\s*$/,
     reply: 'Ah, a question. Some answers must be earned, page by page. Tell me first — why do you wish to know?',
   },
 ];
@@ -106,7 +118,7 @@ const DEMO_FALLBACKS = [
   'Your words sink into my pages like rain into old earth. What else do you carry?',
 ];
 
-/** Used when no OpenAI key is configured, so the diary can still be explored. */
+/** Used when no Anthropic key is configured, so the diary can still be explored. */
 export function createDemoOracle(delayMs = 25): DiaryOracle {
   let fallbackIndex = 0;
   return {

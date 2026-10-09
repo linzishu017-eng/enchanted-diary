@@ -1,10 +1,11 @@
 import { AnimatePresence } from 'framer-motion';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Cover } from './components/Cover';
 import { Diary } from './components/Diary';
 import { Leather } from './components/Leather';
 import { ToothPuncture } from './components/ToothPuncture';
 import { forgetMemories, loadMemories } from './lib/memory';
+import { setDiaryBusy } from './lib/pwa';
 import { wornEdge } from './lib/wornEdge';
 
 export default function App() {
@@ -12,6 +13,9 @@ export default function App() {
   const [memories, setMemories] = useState(loadMemories);
   const leftEdge = useMemo(() => wornEdge(21, 1.6, 24), []);
   const rightEdge = useMemo(() => wornEdge(42, 1.6, 24), []);
+
+  // App updates wait while the diary is open, so a reload never wipes unsent ink.
+  useEffect(() => setDiaryBusy(open), [open]);
 
   return (
     <main className="desk">
