@@ -10,11 +10,16 @@ export interface KnowledgeChunk {
   /** Heading path, e.g. "Education › University". */
   title: string;
   text: string;
+  /**
+   * "fact": something true about the keeper. "lore": the diary's own fictional legend (files under
+   * a top-level `lore/` folder), which may colour a reply but never states a fact about the keeper.
+   */
+  kind: 'fact' | 'lore';
 }
 
 export interface KnowledgeBase {
   readonly chunks: readonly KnowledgeChunk[];
-  /** Passages relevant to `query`, best first. Small knowledge bases are returned whole. */
+  /** Passages relevant to `query`, best first. Small knowledge bases are returned whole, in file order. */
   retrieve(query: string, limits?: { maxChunks?: number; maxChars?: number }): KnowledgeChunk[];
 }
 
@@ -24,8 +29,10 @@ export interface KnowledgeFile {
 }
 
 const MAX_CHUNK_CHARS = 1500;
-const DEFAULT_MAX_CHUNKS = 6;
+const DEFAULT_MAX_CHUNKS = 8;
 const DEFAULT_MAX_CHARS = 6000;
+/** Up to this size the whole knowledge base goes into the prompt (about 3,000 tokens), so retrieval cannot miss anything. */
+const WHOLE_KNOWLEDGE_CHARS = 12_000;
 
 /** Files the loader skips: the instructions for editing, and templates such as "_template.md". */
 function isKnowledgeFile(name: string): boolean {
@@ -56,10 +63,14 @@ export function readKnowledgeDir(dir: string): KnowledgeFile[] {
   return files;
 }
 
+const LORE_DIR = /^lore\//i;
+const HORIZONTAL_RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/;
+
 /** Splits files into passages at Markdown headings; long sections are split at paragraph breaks. */
 export function chunkKnowledge(files: KnowledgeFile[]): KnowledgeChunk[] {
   const chunks: KnowledgeChunk[] = [];
   for (const file of files) {
+    const kind = LORE_DIR.test(file.path) ? 'lore' : 'fact';
     const content = file.content.replace(/<!--[\s\S]*?-->/g, '').replace(/\r\n/g, '\n');
     const headings: string[] = [];
     let body: string[] = [];
@@ -70,7 +81,7 @@ export function chunkKnowledge(files: KnowledgeFile[]): KnowledgeChunk[] {
       if (!text) return;
       const title = headings.filter(Boolean).join(' › ') || file.path.replace(/\.(md|txt)$/i, '');
       for (const piece of splitLong(text)) {
-        chunks.push({ id: `K${chunks.length + 1}`, source: file.path, title, text: piece });
+        chunks.push({ id: `K${chunks.length + 1}`, source: file.path, title, text: piece, kind });
       }
     };
 
@@ -81,7 +92,7 @@ export function chunkKnowledge(files: KnowledgeFile[]): KnowledgeChunk[] {
         const level = heading[1].length;
         headings.length = level;
         headings[level - 1] = heading[2];
-      } else {
+      } else if (!HORIZONTAL_RULE.test(line)) {
         body.push(line);
       }
     }
@@ -161,7 +172,7 @@ export function createKnowledgeBase(chunks: KnowledgeChunk[]): KnowledgeBase {
     retrieve(query, { maxChunks = DEFAULT_MAX_CHUNKS, maxChars = DEFAULT_MAX_CHARS } = {}) {
       if (chunks.length === 0) return [];
       // A small knowledge base fits in one prompt: no passage can be missed by retrieval.
-      if (totalChars <= maxChars && chunks.length <= maxChunks * 2) return [...chunks];
+      if (totalChars <= WHOLE_KNOWLEDGE_CHARS) return [...chunks];
 
       const terms = [...new Set(tokenize(query))];
       const k1 = 1.2;
