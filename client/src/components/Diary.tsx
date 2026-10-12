@@ -2,10 +2,12 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { DiaryApiError, fetchHealth, recognizeHandwriting, streamReply, type DiaryTurn, type Recognition } from '../lib/api';
 import { saveMemories } from '../lib/memory';
+import { advance, loadStage, saveStage } from '../lib/pageXiii';
 import { useSettings } from '../lib/settings';
 import { HandwritingCanvas, type HandwritingCanvasHandle } from './HandwritingCanvas';
 import { EraseIcon, KeysIcon, QuillIcon, UndoIcon } from './Icons';
 import { InkReply } from './InkReply';
+import { PageXiii } from './PageXiii';
 import { ReadBack } from './ReadBack';
 import { SettingsRibbon } from './SettingsRibbon';
 import { VanishingText } from './VanishingText';
@@ -25,6 +27,8 @@ interface Reply {
 }
 
 const VANISH_MS = 2600;
+/** How long the ink blot stirs before Page XIII surfaces. */
+const PAGE_XIII_STIR_MS = 1100;
 /** With auto-submit on, a pause this long after the last stroke ends the message. */
 const PAUSE_TO_SUBMIT_MS = 3500;
 const MODE_KEY = 'enchanted-diary:mode';
@@ -82,6 +86,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   const [settings, updateSettings] = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [needsAccessCode, setNeedsAccessCode] = useState(false);
+  const [pageXiiiOpen, setPageXiiiOpen] = useState(false);
   const settingsRef = useRef(settings);
   settingsRef.current = settings;
 
@@ -151,9 +156,36 @@ export function Diary({ memories, onMemoriesChange }: Props) {
     whisper(whisperFor(error, stage));
   };
 
+  /**
+   * Page XIII is fixed lore decided on this device: its clue, wrong-key lines, and the hidden
+   * page itself never reach the server, Claude, or the diary's memories.
+   */
+  const answerPuzzle = async (message: string, controller: AbortController): Promise<boolean> => {
+    const outcome = advance(loadStage(), message);
+    if (outcome.kind === 'none') return false;
+    saveStage(outcome.stage);
+    if (outcome.kind === 'reply') {
+      setReply({ id: ++replyId.current, text: outcome.text, complete: true, tone: 'diary' });
+      setPhase('replying');
+      return true;
+    }
+    await wait(reducedMotion ? 150 : PAGE_XIII_STIR_MS);
+    if (controller.signal.aborted) return true;
+    setPhase('composing');
+    setPageXiiiOpen(true);
+    return true;
+  };
+
+  const closePageXiii = () => {
+    setPageXiiiOpen(false);
+    setReply(null);
+    setPhase('composing');
+  };
+
   /** Streams the diary's answer onto the page and remembers the exchange. */
   const answer = async (message: string, controller: AbortController) => {
     setPhase('listening');
+    if (await answerPuzzle(message, controller)) return;
     const id = ++replyId.current;
     let written = '';
     const remember = (text: string) =>
@@ -193,7 +225,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
 
   const submit = async () => {
     cancelPause();
-    if (!canSubmit || canvas.current?.isWriting()) return;
+    if (!canSubmit || pageXiiiOpen || canvas.current?.isWriting()) return;
 
     let image: string | null = null;
     let typed: string | null = null;
@@ -387,7 +419,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
               onRewrite={rewrite}
             />
           )}
-          {reply && (
+          {reply && !pageXiiiOpen && (
             <InkReply
               key={reply.id}
               text={reply.text}
@@ -411,6 +443,10 @@ export function Diary({ memories, onMemoriesChange }: Props) {
             Write to me…
           </motion.p>
         )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {pageXiiiOpen && <PageXiii key="page-xiii" reducedMotion={reducedMotion} onClose={closePageXiii} />}
       </AnimatePresence>
 
       <div className="absolute inset-x-0 bottom-0 z-20 flex items-end justify-between px-2 pb-2">

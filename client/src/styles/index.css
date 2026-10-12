@@ -577,3 +577,124 @@ body {
 .read-back__actions button:disabled {
   opacity: 0.3;
 }
+
+/* ---------- Page XIII: the hidden leaf ---------- */
+
+.page-xiii {
+  color-scheme: light;
+  will-change: clip-path, filter, opacity;
+}
+
+/* An older leaf than the rest: darker, foxed, scorched at the edges. */
+.page-xiii__leaf {
+  background-color: #c9ad74;
+  background-image:
+    radial-gradient(ellipse 72% 66% at 50% 46%, transparent 40%, rgb(96 54 18 / 0.45) 80%, rgb(52 26 6 / 0.85) 100%),
+    radial-gradient(circle at 18% 78%, rgb(120 72 28 / 0.22) 0 7%, transparent 13%),
+    radial-gradient(circle at 82% 16%, rgb(120 72 28 / 0.18) 0 5%, transparent 10%),
+    radial-gradient(ellipse 30% 4% at 50% 54%, rgb(90 56 22 / 0.14), transparent),
+    var(--paper-foxing),
+    var(--paper-fibres),
+    var(--paper-grain),
+    linear-gradient(170deg, #d6bd86, #c4a368 55%, #b38f55);
+  background-size: auto, auto, auto, auto, 700px 700px, 400px 400px, 220px 220px, auto;
+  background-position: 0 0, 0 0, 0 0, 0 0, 140px 320px, 260px 30px, 40px 90px, 0 0;
+  background-blend-mode: normal, multiply, multiply, multiply, multiply, multiply, multiply, normal;
+  box-shadow: inset 0 0 40px rgb(40 18 4 / 0.55);
+}
+
+.page-xiii__glow {
+  z-index: 1;
+  background: radial-gradient(circle at 50% 42%, rgb(255 236 190 / 0.85), rgb(230 190 120 / 0.35) 30%, transparent 62%);
+  mix-blend-mode: screen;
+}
+
+.page-xiii__numeral {
+  margin: 0 0 1.2rem;
+  text-align: center;
+  font-family: var(--font-fell);
+  font-size: clamp(1.4rem, 1.1rem + 1.2vw, 2rem);
+  letter-spacing: 0.35em;
+  color: #5a2e14;
+  opacity: 0.55;
+  filter: url(#ink-rough);
+}
+
+.page-xiii__letter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.9em;
+  font-family: var(--font-copperplate);
+  font-size: clamp(1rem, 0.88rem + 0.6vw, 1.35rem);
+  line-height: 1.85;
+  color: #2a160a;
+  overflow-wrap: break-word;
+  filter: url(#ink-rough);
+}
+
+/* Each line bleeds up out of the leaf, then the old ink keeps fading and returning. */
+.page-xiii__line {
+  animation:
+    xiii-ink-bleed 2.4s cubic-bezier(0.3, 0.1, 0.3, 1) both,
+    xiii-ink-fade 9s ease-in-out infinite;
+}
+
+@keyframes xiii-ink-bleed {
+  0% {
+    opacity: 0;
+    filter: blur(6px);
+    color: rgb(90 50 20 / 0);
+    text-shadow: 0 0 14px rgb(60 28 8 / 0.5);
+  }
+  45% {
+    opacity: 1;
+    filter: blur(0.6px);
+    color: #0f0904;
+    text-shadow: 0 0 3px rgb(15 9 4 / 0.45);
+  }
+  100% {
+    opacity: 1;
+    filter: blur(0);
+    color: inherit;
+    text-shadow: 0 0 0.6px rgb(42 22 10 / 0.35);
+  }
+}
+
+@keyframes xiii-ink-fade {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.55;
+  }
+}
+
+.page-xiii__actions {
+  margin-top: 1.6rem;
+  text-align: center;
+  font-family: var(--font-fell);
+  font-style: italic;
+  font-size: 1rem;
+  color: #5a2e14;
+}
+
+.page-xiii__actions button {
+  padding: 8px 4px;
+  opacity: 0.75;
+  text-decoration: underline;
+  text-decoration-color: rgb(90 46 20 / 0.35);
+  text-underline-offset: 4px;
+}
+
+.page-xiii__actions button:hover,
+.page-xiii__actions button:focus-visible {
+  opacity: 1;
+  outline: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-xiii__line {
+    animation: none;
+  }
+}
