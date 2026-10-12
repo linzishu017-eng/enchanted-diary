@@ -22,6 +22,9 @@ services:
         value: claude-haiku-5-5
       - key: CLAUDE_HANDWRITING_MODEL
         value: claude-haiku-5-5
+      # Unsure readings get a second look from a stronger model ("off" disables it).
+      - key: CLAUDE_HANDWRITING_FALLBACK_MODEL
+        value: claude-sonnet-5-5
       - key: CLAUDE_EFFORT
         value: low
       - key: REPLY_MAX_TOKENS

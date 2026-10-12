@@ -35,6 +35,7 @@ const recognizer = client
   ? createClaudeRecognizer({
       client,
       model: config.handwritingModel,
+      fallbackModel: config.handwritingFallbackModel,
       maxTokens: config.handwritingMaxTokens,
       effort: config.effort,
     })
@@ -56,6 +57,7 @@ createApp({ config, oracle, recognizer, knowledgeEntries: knowledge.chunks.lengt
     port: config.port,
     replies: client ? config.replyModel : 'demo',
     handwriting: client ? config.handwritingModel : 'disabled',
+    reread: client ? (config.handwritingFallbackModel ?? 'off') : undefined,
     accessCode: config.accessCode ? 'required' : 'off',
     knowledge: knowledge.chunks.length,
   });

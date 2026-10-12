@@ -21,6 +21,7 @@ beforeEach(() => {
   mock.requests.length = 0;
   mock.state.scenario = { kind: 'ok' };
   mock.state.ocr = { text: 'Hello diary', unclear: false };
+  mock.state.ocrByModel = {};
   mock.state.route = { kind: 'casual', search: '' };
   mock.state.compose = { answerable: false, reply: 'That page is sealed.', citations: [] };
   mock.state.verify = { supported: true, unsupported: [] };
@@ -31,7 +32,7 @@ const EMPTY = createKnowledgeBase([]);
 /** An invented persona (see test/fixtures/knowledge); never real personal data. */
 const WREN = loadKnowledgeBase(new URL('./fixtures/knowledge/', import.meta.url).pathname);
 
-function server(timeoutMs = 5_000, knowledge: KnowledgeBase = EMPTY) {
+function server(timeoutMs = 5_000, knowledge: KnowledgeBase = EMPTY, fallbackModel?: string) {
   const client = new Anthropic({ apiKey: 'sk-ant-test-not-real', baseURL: mock.url, timeout: timeoutMs, maxRetries: 0 });
   const config: AppDependencies['config'] = {
     allowedOrigins: [],
@@ -46,7 +47,7 @@ function server(timeoutMs = 5_000, knowledge: KnowledgeBase = EMPTY) {
   return createApp({
     config,
     oracle: createClaudeOracle({ client, model: 'claude-haiku-5-5', maxTokens: 1024, effort: 'low', knowledge }),
-    recognizer: createClaudeRecognizer({ client, model: 'claude-haiku-5-5', maxTokens: 1024, effort: 'low' }),
+    recognizer: createClaudeRecognizer({ client, model: 'claude-haiku-5-5', fallbackModel, maxTokens: 1024, effort: 'low' }),
   });
 }
 
@@ -93,6 +94,31 @@ describe('handwriting recognition via Claude (mock API)', () => {
     expect(res.status).toBe(status);
     expect(res.body.error).toBe(code);
     expect(JSON.stringify(res.body)).not.toContain('sk-ant');
+  });
+
+  it('has an unsure reading re-read by the stronger model, and uses its answer', async () => {
+    mock.state.ocrByModel = {
+      'claude-haiku-5-5': { text: 'l', unclear: true },
+      'claude-sonnet-5-5': { text: 'hello', unclear: false },
+    };
+    const res = await request(server(5_000, EMPTY, 'claude-sonnet-5-5')).post('/api/recognize').send({ image: png() });
+    expect(res.body).toEqual({ text: 'hello', unclear: false });
+    expect(mock.requests.map((r) => r.body.model)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+  });
+
+  it('does not re-read a confident reading', async () => {
+    const res = await request(server(5_000, EMPTY, 'claude-sonnet-5-5')).post('/api/recognize').send({ image: png() });
+    expect(res.body).toEqual({ text: 'Hello diary', unclear: false });
+    expect(mock.requests).toHaveLength(1);
+  });
+
+  it('keeps the first reading when the re-read finds nothing', async () => {
+    mock.state.ocrByModel = {
+      'claude-haiku-5-5': { text: 'Hella diery', unclear: true },
+      'claude-sonnet-5-5': { text: '', unclear: true },
+    };
+    const res = await request(server(5_000, EMPTY, 'claude-sonnet-5-5')).post('/api/recognize').send({ image: png() });
+    expect(res.body).toEqual({ text: 'Hella diery', unclear: true });
   });
 
   it('times out instead of hanging when the API does not answer', async () => {
@@ -283,5 +309,7 @@ describe('helpers', () => {
     expect(config.replyMaxTokens).toBe(4096);
     expect(config.effort).toBe('low');
     expect(config.anthropicApiKey).toBeUndefined();
+    expect(config.handwritingFallbackModel).toBe('claude-sonnet-5-5');
+    expect(loadConfig({ CLAUDE_HANDWRITING_FALLBACK_MODEL: 'off' }).handwritingFallbackModel).toBeUndefined();
   });
 });

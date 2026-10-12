@@ -11,15 +11,16 @@ export interface DiarySettings {
   accessCode: string;
 }
 
-const KEY = 'enchanted-diary:settings';
-export const DEFAULT_SETTINGS: DiarySettings = { autoSubmit: true, review: 'unsure', accessCode: '' };
+// v2: the defaults changed to pause-to-submit and no read-back, so earlier saved choices start fresh.
+const KEY = 'enchanted-diary:settings:v2';
+export const DEFAULT_SETTINGS: DiarySettings = { autoSubmit: true, review: 'never', accessCode: '' };
 
 export function loadSettings(): DiarySettings {
   try {
     const stored = JSON.parse(localStorage.getItem(KEY) ?? '{}') as Partial<DiarySettings>;
     return {
       autoSubmit: stored.autoSubmit !== false,
-      review: stored.review === 'always' || stored.review === 'never' ? stored.review : 'unsure',
+      review: stored.review === 'always' || stored.review === 'unsure' ? stored.review : 'never',
       accessCode: typeof stored.accessCode === 'string' ? stored.accessCode : '',
     };
   } catch {
