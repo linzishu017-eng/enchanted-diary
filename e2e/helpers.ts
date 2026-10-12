@@ -68,3 +68,37 @@ export const ZHONG_REN_DA: Stroke[] = [
 ];
 
 export const replyText = (page: Page) => page.locator('.ink-reply').getAttribute('aria-label');
+
+/**
+ * Draws strokes with a finger, through real touch events (Chromium turns them into touch
+ * pointer events, as iOS Safari does). Coordinates are relative to the canvas.
+ */
+export async function touchDraw(page: Page, strokes: Stroke[], { holdLastMs = 0 } = {}) {
+  const cdp = await page.context().newCDPSession(page);
+  const box = (await page.locator('canvas').boundingBox())!;
+  const at = ([x, y]: [number, number]) => [{ x: box.x + x, y: box.y + y, id: 1, radiusX: 4, radiusY: 4, force: 0.5 }];
+  for (const [i, stroke] of strokes.entries()) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: at(stroke[0]) });
+    for (let p = 1; p < stroke.length; p++) {
+      const [x0, y0] = stroke[p - 1];
+      const [x1, y1] = stroke[p];
+      for (let s = 1; s <= 6; s++) {
+        const point: [number, number] = [x0 + ((x1 - x0) * s) / 6, y0 + ((y1 - y0) * s) / 6];
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: at(point) });
+      }
+    }
+    if (i === strokes.length - 1 && holdLastMs) await page.waitForTimeout(holdLastMs);
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+  }
+  await cdp.detach();
+}
+
+/** Recognition (image) requests the server sent to the mock model, not counting the re-read. */
+export async function ocrRequests() {
+  return (await mockApi.requests()).filter((r) => r.body.messages?.[0]?.content?.[0]?.type === 'image');
+}
+
+/** Streamed reply requests, i.e. messages the diary actually answered. */
+export async function replyRequests() {
+  return (await mockApi.requests()).filter((r) => r.body.stream);
+}

@@ -75,6 +75,23 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(func
     return () => observer.disconnect();
   }, [redraw]);
 
+  // iOS Safari runs its own long-press, text-selection, magnifier and scroll gestures from touch
+  // events, and preventDefault on a pointer event does not stop them. React listens to touches
+  // passively, so the page needs its own non-passive listeners to keep a resting or slow finger
+  // from turning into a selection (Bug: blue selection handles over the page mid-word).
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const block = (event: Event) => {
+      if (event.cancelable) event.preventDefault();
+    };
+    const types = ['touchstart', 'touchmove', 'touchend', 'gesturestart', 'selectstart', 'dblclick'];
+    for (const type of types) canvas.addEventListener(type, block, { passive: false });
+    return () => {
+      for (const type of types) canvas.removeEventListener(type, block);
+    };
+  }, []);
+
   useImperativeHandle(
     ref,
     () => ({
@@ -108,7 +125,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(func
     if (event.pointerType === 'mouse' && event.button !== 0) return;
 
     event.preventDefault();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    event.currentTarget.setPointerCapture?.(event.pointerId);
     if (strokes.current.length === 0) onBeginWriting?.();
     onStrokeStart?.();
 
@@ -155,6 +172,7 @@ export const HandwritingCanvas = forwardRef<HandwritingCanvasHandle, Props>(func
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
+      onLostPointerCapture={handlePointerUp}
       onContextMenu={(event) => event.preventDefault()}
     />
   );

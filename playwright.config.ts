@@ -24,7 +24,9 @@ export default defineConfig({
     trace: 'retain-on-failure',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } }, testIgnore: /pwa-update/ },
+    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } }, testIgnore: /pwa-update|iphone/ },
+    // iPhone viewport, touch and mobile emulation, in Chromium (WebKit is not needed to run the suite).
+    { name: 'iphone', testMatch: /iphone/, use: { ...devices['iPhone 13'], browserName: 'chromium' } },
     { name: 'pwa', testMatch: /pwa-update/, use: { ...devices['Desktop Chrome'] } },
   ],
   webServer: [

@@ -51,8 +51,12 @@ body {
 }
 
 .desk {
+  /* Sized to the visible area (src/lib/viewport.ts), so the iOS keyboard never covers the book. */
   position: fixed;
-  inset: 0;
+  top: var(--app-top, 0px);
+  left: 0;
+  right: 0;
+  height: var(--app-height, 100%);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -213,7 +217,7 @@ body {
 .book {
   --board: clamp(9px, 2.2vmin, 16px);
   position: relative;
-  width: min(100%, calc((100dvh - 24px) * 0.66), 560px);
+  width: min(100%, calc((var(--app-height, 100dvh) - 24px) * 0.66), 560px);
   aspect-ratio: 0.66;
   max-height: 100%;
   filter: drop-shadow(0 28px 30px rgb(0 0 0 / 0.75));
@@ -240,6 +244,8 @@ body {
   min-width: 0;
   margin: 0 3px 3px 0;
   overflow: hidden;
+  /* Not a scroll container: focusing the text field must never scroll the page's controls away. */
+  overflow: clip;
   background-color: var(--color-parchment);
   background-image:
     /* darkened, handled edges */
@@ -273,7 +279,7 @@ body {
 /* An open spread once the screen is wide enough for one. */
 @media (min-width: 900px) and (min-aspect-ratio: 1/1) {
   .book {
-    width: min(100%, calc((100dvh - 24px) * 0.9 * 1.36), 1040px);
+    width: min(100%, calc((var(--app-height, 100dvh) - 24px) * 0.9 * 1.36), 1040px);
     aspect-ratio: 1.36;
   }
   .book__block {
@@ -289,7 +295,38 @@ body {
   }
 }
 
+/* While typing on a phone, the open keyboard leaves a short strip of screen: let the page fill
+   all of it rather than keep the book's proportions, so the text, the quill and the corner
+   control all stay in view above the keys. */
+.keyboard-open .desk {
+  padding-top: 6px;
+  padding-bottom: 6px;
+}
+.keyboard-open .book {
+  width: min(100%, 560px);
+  height: 100%;
+  aspect-ratio: auto;
+}
+
 /* ---------- Writing ---------- */
+
+/* The page is a drawing surface, not a document: a resting or slow finger must never start a
+   text selection, the iOS callout or the tap flash. The text field and settings stay editable. */
+.writing-surface {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+.writing-surface textarea,
+.writing-surface input {
+  user-select: text;
+  -webkit-user-select: text;
+  -webkit-touch-callout: default;
+}
+.writing-surface button {
+  touch-action: manipulation;
+}
 
 .handwriting-canvas {
   touch-action: none;
@@ -423,6 +460,20 @@ body {
   opacity: 0.5;
 }
 
+/* Pause-to-submit is counting down: the quill slowly darkens, as if ink were gathering in it. */
+.page-control--awaiting {
+  animation: seal-gather var(--pause-ms, 3000ms) ease-in both;
+}
+
+@keyframes seal-gather {
+  from {
+    opacity: 0.5;
+  }
+  to {
+    opacity: 0.95;
+  }
+}
+
 .page-control:disabled {
   opacity: 0.1;
   cursor: default;
@@ -430,7 +481,8 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .ink-letter,
-  .ink-blot {
+  .ink-blot,
+  .page-control--awaiting {
     animation: none;
   }
 }
