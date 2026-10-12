@@ -31,8 +31,19 @@ describe('knowledge base files', () => {
       },
     ]);
     expect(chunks).toEqual([
-      { id: 'K1', source: 'me.md', title: 'Me › Education', text: 'Studied at A.' },
-      { id: 'K2', source: 'me.md', title: 'Me › Education › Thesis', text: 'On tides.' },
+      { id: 'K1', source: 'me.md', title: 'Me › Education', text: 'Studied at A.', kind: 'fact' },
+      { id: 'K2', source: 'me.md', title: 'Me › Education › Thesis', text: 'On tides.', kind: 'fact' },
+    ]);
+  });
+
+  it('marks passages from the lore folder as fiction, and drops horizontal rules', () => {
+    const chunks = chunkKnowledge([
+      { path: 'me.md', content: '# Me\nLoves maps.\n\n---\n' },
+      { path: 'lore/legend.md', content: '# Legend\nSome pages are sealed.' },
+    ]);
+    expect(chunks.map(({ text, kind }) => ({ text, kind }))).toEqual([
+      { text: 'Loves maps.', kind: 'fact' },
+      { text: 'Some pages are sealed.', kind: 'lore' },
     ]);
   });
 
@@ -41,6 +52,24 @@ describe('knowledge base files', () => {
     const chunks = chunkKnowledge([{ path: 'long.md', content: `# Long\n${Array(6).fill(paragraph).join('\n\n')}` }]);
     expect(chunks.length).toBeGreaterThan(1);
     expect(chunks.every((chunk) => chunk.text.length <= 1500)).toBe(true);
+  });
+});
+
+describe("the keeper's shipped knowledge base", () => {
+  const kb = loadKnowledgeBase(new URL('../knowledge/', import.meta.url).pathname);
+
+  it('loads the facts and the lore, but not the rules, templates or editing notes', () => {
+    const sources = new Set(kb.chunks.map((chunk) => chunk.source));
+    expect([...sources]).toEqual(['lin-personal-knowledge.md', 'lore/diary-lore.md']);
+    expect(kb.chunks.filter((chunk) => chunk.source.startsWith('lore/')).every((chunk) => chunk.kind === 'lore')).toBe(true);
+    expect(kb.chunks.filter((chunk) => chunk.source === 'lin-personal-knowledge.md').every((chunk) => chunk.kind === 'fact')).toBe(true);
+    const all = kb.chunks.map((chunk) => `${chunk.title}\n${chunk.text}`).join('\n');
+    expect(all).not.toMatch(/factual references|Knowledge Base Rules|---/);
+    expect(all).toContain('Ferrari F12tdf');
+  });
+
+  it('is small enough to be shown whole, so no question depends on keyword matching', () => {
+    expect(kb.retrieve('你来自哪里？')).toHaveLength(kb.chunks.length);
   });
 });
 
@@ -56,7 +85,7 @@ describe('retrieval', () => {
   });
 
   it('ranks passages by relevance in a large knowledge base, in English and Chinese', () => {
-    const filler = Array.from({ length: 30 }, (_, i) => `## Note ${i}\n${'Ordinary filler text about weather and gardens. '.repeat(8)}`);
+    const filler = Array.from({ length: 40 }, (_, i) => `## Note ${i}\n${'Ordinary filler text about weather and gardens. '.repeat(8)}`);
     const kb = createKnowledgeBase(
       chunkKnowledge([
         {

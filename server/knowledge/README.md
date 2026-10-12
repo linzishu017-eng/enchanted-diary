@@ -2,7 +2,11 @@
 
 The diary answers questions about its keeper (you) **only** from the files in this folder. If an answer is not written here, the diary says the page is sealed instead of guessing.
 
-This folder is intentionally empty of facts. Add your own information when you are ready.
+- `lin-personal-knowledge.md`: real facts about Lin. These are the only facts the diary may state about its keeper.
+- `lore/`: the diary's own fictional legend (sealed pages, secrets, the hidden page). The diary uses it for atmosphere and for questions about itself, but never treats it as a fact about Lin.
+- `_knowledge-base-rules.md`: Lin's rules for how the diary uses this folder. It is not loaded; the rules are built into the diary's instructions.
+
+The diary answers in its own words. It may paraphrase, summarise, combine and translate what is written here, but it may not add anything new about Lin.
 
 ## How to add information
 
@@ -15,7 +19,7 @@ On GitHub you can do all of this in the browser with **Add file → Create new f
 
 ## What gets loaded
 
-- Every `.md` and `.txt` file here and in subfolders.
+- Every `.md` and `.txt` file here and in subfolders. Files under `lore/` are loaded as fiction about the diary, everything else as facts about the keeper.
 - Not this `README.md`, and not files or folders whose names start with `_` or `.` (use that for drafts and templates).
 - `<!-- HTML comments -->` are ignored, so you can leave notes to yourself.
 
@@ -24,7 +28,7 @@ On GitHub you can do all of this in the browser with **Add file → Create new f
 - One topic per heading: `## Education`, `## Projects › Tidewatch`, `## 爱好`.
 - Write what you want visitors to know, nothing more. Everything here may be quoted to anyone who visits the diary.
 - Opinions count as facts here: if you want the diary to share your view on something, write it down, for example "I think tabs are better than spaces."
-- Keep each section short and specific. The diary quotes the exact words it relies on, and a reply is rejected if the quote cannot be found.
+- Keep each section short and specific. Behind the scenes the diary quotes the exact words each fact comes from, and a reply is rejected if the quote cannot be found or the reply adds something not written here.
 - `/api/health` reports how many memories were loaded (`knowledge`).
 
 Point `KNOWLEDGE_DIR` at another folder to load the knowledge base from somewhere else.
