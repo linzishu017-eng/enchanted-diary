@@ -150,7 +150,7 @@ test('an interrupted stream keeps what was already written', async ({ page }) =>
 });
 
 test('questions about the keeper are never answered from thin air', async ({ page }) => {
-  // The shipped knowledge base is empty, so a personal question must be refused in-world.
+  // The tests run with an empty knowledge base, so a personal question must be refused in-world.
   await openDiary(page);
   await mockApi.set({ route: { kind: 'personal', search: 'education university' } });
   await page.getByRole('button', { name: 'Switch to typing' }).click();

@@ -42,6 +42,8 @@ export default defineConfig({
         ANTHROPIC_API_KEY: 'sk-ant-mock-not-a-real-key',
         ANTHROPIC_BASE_URL: `http://127.0.0.1:${MOCK_PORT}`,
         RATE_LIMIT_PER_MINUTE: '1000',
+        // A folder that does not exist: the end-to-end tests run against an empty knowledge base.
+        KNOWLEDGE_DIR: 'server/test/fixtures/no-knowledge',
       },
     },
     {

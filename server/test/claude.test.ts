@@ -6,10 +6,10 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type AppDependencies } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { COMPOSE_INSTRUCTIONS, createClaudeOracle, ROUTER_INSTRUCTIONS, toMessages, VERIFY_INSTRUCTIONS } from '../src/services/diary.js';
+import { CASUAL_INSTRUCTIONS, COMPOSE_INSTRUCTIONS, createClaudeOracle, ROUTER_INSTRUCTIONS, toMessages, VERIFY_INSTRUCTIONS } from '../src/services/diary.js';
 import { deflection } from '../src/services/grounding.js';
 import { createClaudeRecognizer, normalizeRecognizedText } from '../src/services/handwriting.js';
-import { createKnowledgeBase, loadKnowledgeBase, type KnowledgeBase } from '../src/services/knowledge.js';
+import { chunkKnowledge, createKnowledgeBase, loadKnowledgeBase, type KnowledgeBase } from '../src/services/knowledge.js';
 import { startMockAnthropic } from './support/mock-anthropic.js';
 
 let mock: Awaited<ReturnType<typeof startMockAnthropic>>;
@@ -239,13 +239,52 @@ describe('grounded answers about the keeper (mock API)', () => {
 
     const [, compose, verify] = mock.requests.map((r) => r.body);
     expect(compose.system).toContain(COMPOSE_INSTRUCTIONS);
-    expect(compose.system).toContain('<memory id="K2" title="About Wren Ashdown › Education">');
+    expect(compose.system).toContain('<memory id="K2" kind="fact" title="About Wren Ashdown › Education">');
     expect(compose.system).not.toContain('TEST FIXTURE'); // HTML comments are not knowledge
     expect(compose.messages.at(-1)).toEqual({ role: 'user', content: 'Where did you study?' });
     expect(verify.system).toBe(VERIFY_INSTRUCTIONS);
     expect(verify.messages[0].content).toContain('<memory id="K2"');
     expect(verify.messages[0].content).not.toContain('<memory id="K3"'); // only the cited evidence
     expect(verify.messages[0].content).toContain('<reply>My keeper studied marine biology');
+  });
+
+  it('accepts a paraphrase in another language when its quote comes from the memory', async () => {
+    mock.state.route = { kind: 'personal', search: 'interests hobbies 爱好' };
+    mock.state.compose = {
+      answerable: true,
+      reply: '啊，我的主人总爱在夜里游泳，还喜欢收集旧地图。',
+      citations: [{ id: 'K4', quote: 'Wren enjoys night swimming and collecting old maps.' }],
+    };
+    expect(await replyOf(server(5_000, WREN), '你有什么爱好？')).toBe('啊，我的主人总爱在夜里游泳，还喜欢收集旧地图。');
+    expect(mock.requests).toHaveLength(3);
+  });
+
+  it('tells the composer and the verifier that paraphrase is welcome but new facts are not', () => {
+    expect(COMPOSE_INSTRUCTIONS).toMatch(/paraphrase/);
+    expect(COMPOSE_INSTRUCTIONS).toMatch(/Do not add new facts/);
+    expect(VERIFY_INSTRUCTIONS).toMatch(/Judge meaning, not wording/);
+    expect(VERIFY_INSTRUCTIONS).toMatch(/kind="lore".*support nothing about the keeper/);
+  });
+
+  it('labels lore as fiction for the composer, and gives it to casual turns as the diary legend', async () => {
+    const withLore = createKnowledgeBase(
+      chunkKnowledge([
+        { path: 'me.md', content: '# Me\nWren enjoys night swimming.' },
+        { path: 'lore/legend.md', content: '# Legend\n## Sealed pages\nSome pages hold secrets.' },
+      ]),
+    );
+    mock.state.route = { kind: 'personal', search: 'secrets' };
+    await replyOf(server(5_000, withLore), 'What secrets do you keep?');
+    expect(mock.requests[1].body.system).toContain('<memory id="K2" kind="lore" title="Legend › Sealed pages">');
+
+    mock.requests.length = 0;
+    await replyOf(server(5_000, withLore), 'Hello diary!');
+    const casual = mock.requests[0].body.system as string;
+    expect(casual).toContain('<legend>\n<passage title="Legend › Sealed pages">\nSome pages hold secrets.');
+    expect(casual).not.toContain('night swimming'); // facts never reach the casual turn
+    mock.requests.length = 0;
+    await replyOf(server(5_000, WREN), 'Hello diary!');
+    expect(mock.requests[0].body.system).toBe(CASUAL_INSTRUCTIONS);
   });
 
   it.each([

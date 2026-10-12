@@ -45,17 +45,17 @@ Errors use stable codes (`ai_timeout`, `ai_busy`, `ai_misconfigured`, `rate_limi
 Every message to `/api/reply` goes through three steps on the server:
 
 1. **Route.** Plain greetings, thanks and farewells skip straight to a reply. Anything else gets a small structured Claude call that decides whether it is *casual* or *personal* (about the keeper) and suggests search keywords. When the decision is unclear or unreadable, it counts as personal.
-2. **Casual turns** stream straight from Claude with a persona that holds no memories of the keeper and is told never to state or guess anything about them, nor to act as a general assistant.
+2. **Casual turns** stream straight from Claude with a persona that holds no memories of the keeper and is told never to state or guess anything about them, nor to act as a general assistant. The diary's fictional legend (files in `server/knowledge/lore/`) is included so it can play along with questions about itself.
 3. **Personal turns** are grounded:
-   - **Retrieve.** The keeper's knowledge base is split into passages at Markdown headings. Small knowledge bases are sent whole; larger ones are searched with BM25 (English words, Chinese characters and bigrams).
-   - **Compose.** Claude answers from those passages only, returning the reply plus, for each fact, the passage id and an exact quote.
+   - **Retrieve.** The keeper's knowledge base is split into passages at Markdown headings. Knowledge bases up to about 12,000 characters are sent whole; larger ones are searched with BM25 (English words, Chinese characters and bigrams).
+   - **Compose.** Claude answers from those passages only, in its own words: it may paraphrase, summarise, combine and translate, but may not add facts. Lore passages are labelled as fiction and never count as facts about the keeper. The reply comes back with, for each fact, the passage id and an exact quote from the source.
    - **Check quotes.** The server confirms each quote really appears in the passage it cites.
-   - **Verify.** A second Claude call checks that every statement about the keeper is supported by the cited passages.
+   - **Verify.** A second Claude call checks the meaning, not the wording: every statement about the keeper must be supported by a cited fact passage, so a faithful paraphrase passes and an added name, place, date, preference or reason does not.
    - Only a reply that passes every step is written on the page. Otherwise, and whenever the knowledge base has nothing relevant, the diary answers with a mysterious refusal in the visitor's language that states nothing about the keeper.
 
 Grounded replies are therefore checked before they are shown, then streamed to the page in word-sized pieces; casual replies stream as Claude writes them. No tools or web search are given to Claude. Logs record only the route and grounding outcome, never the text.
 
-To change what the diary knows, edit the files in `server/knowledge/` (see its README). The folder ships with no facts.
+To change what the diary knows, edit the files in `server/knowledge/` (see its README). The keeper's facts are in `lin-personal-knowledge.md` and the diary's legend in `lore/`.
 
 ### Security and cost controls
 
