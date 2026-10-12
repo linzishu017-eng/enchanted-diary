@@ -32,8 +32,11 @@ test('typing mode: reply streams in, then the diary remembers the exchange', asy
   await expect(reply).toHaveAttribute('aria-label', 'I read "Do you remember me?". I remember 2 earlier pages.', { timeout: 15_000 });
 });
 
-test('handwriting: nothing is sent until the quill is pressed (auto-submit is off by default)', async ({ page }) => {
+test('handwriting: with pause-to-submit turned off, nothing is sent until the quill is pressed', async ({ page }) => {
   await openDiary(page);
+  await page.getByRole('button', { name: 'Diary settings' }).first().click();
+  await page.getByLabel('Give my handwriting to the diary when I pause').uncheck();
+  await page.getByRole('button', { name: 'close' }).click();
   await draw(page, HI);
   await page.waitForTimeout(5_000);
   expect(await mockApi.requests()).toHaveLength(0);
@@ -48,10 +51,10 @@ test('handwriting: nothing is sent until the quill is pressed (auto-submit is of
   expect(image.source.media_type).toBe('image/png');
 });
 
-test('handwriting: optional pause-to-submit never fires while the pen is down', async ({ page }) => {
+test('handwriting: pause-to-submit is on by default and never fires while the pen is down', async ({ page }) => {
   await openDiary(page);
   await page.getByRole('button', { name: 'Diary settings' }).first().click();
-  await page.getByLabel('Give my handwriting to the diary when I pause').check();
+  await expect(page.getByLabel('Give my handwriting to the diary when I pause')).toBeChecked();
   await page.getByRole('button', { name: 'close' }).click();
 
   await draw(page, HI.slice(0, 3));

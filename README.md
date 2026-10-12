@@ -10,7 +10,7 @@ It's an installable Progressive Web App, so it runs on iOS, iPadOS, Android and 
 
 - **A small, ordinary, sinister diary.** Inspired by the diary in the films: worn near-black leather with faint creases and rubbed, slightly damaged edges, tarnished pewter corner protectors, and a fang puncture with ink bled out around it. Inside are yellowed pages with darkened edges, foxing and paper grain. Touch the closed diary to open it.
 - **Handwriting input.** Canvas and Pointer Events with pressure-sensitive strokes in dark brown-black ink, coalesced events for smooth lines, and palm rejection once a stylus is detected. The faint quill in the corner hands your words to the diary.
-- **Optional pause-to-submit.** Off by default. When enabled, a pause of a few seconds after the last stroke hands the words over, as in the film. It never fires while the pen is still on the page.
+- **Pause-to-submit.** On by default. A pause of about three and a half seconds after the last stroke hands the words over, as in the film; the quill hands them over at once. It never fires while the pen is still on the page, and it can be turned off on the settings slip.
 - **Handwriting recognition with Claude.** The ink is re-rendered as high-contrast black on white, cropped to the writing, and sent to Claude, which returns only the transcription (any language, including Chinese) and whether it was unsure.
 - **Read-back.** When Claude is unsure (or always, if you prefer), the diary shows what it read in faint ink so you can correct it or write it again before it answers.
 - **Typing mode.** Toggle with the small, faded mark in the top-right corner of the page. The choice is remembered.
