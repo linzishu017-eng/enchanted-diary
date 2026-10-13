@@ -25,6 +25,8 @@ export type Scenario = Failure & { only?: 'stream' | 'structured' };
 
 export interface MockState {
   ocr: { text: string; unclear: boolean };
+  /** Per-model OCR answers, for tests where a second model re-reads the page. */
+  ocrByModel: Record<string, { text: string; unclear: boolean }>;
   /** Structured answers for the reply pipeline, picked by the fields of the requested schema. */
   route: { kind: 'casual' | 'personal'; search: string };
   compose: { answerable: boolean; reply: string; citations: Array<{ id: string; quote: string }> };
@@ -59,6 +61,7 @@ const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const DEFAULTS = () => ({
   ocr: { text: 'Hello diary', unclear: false },
+  ocrByModel: {} as Record<string, { text: string; unclear: boolean }>,
   route: { kind: 'casual' as const, search: '' },
   compose: { answerable: false, reply: 'That page is sealed.', citations: [] },
   verify: { supported: true, unsupported: [] },
@@ -70,7 +73,7 @@ function structuredAnswer(body: any, state: MockState): object {
   if ('kind' in fields) return state.route;
   if ('answerable' in fields) return state.compose;
   if ('supported' in fields) return state.verify;
-  return state.ocr;
+  return state.ocrByModel[body.model] ?? state.ocr;
 }
 
 export async function startMockAnthropic(port = 0) {
@@ -93,7 +96,7 @@ export async function startMockAnthropic(port = 0) {
     // Test control endpoint (only used by the e2e suite).
     if (req.url === '/__mock/state' && req.method === 'POST') {
       const patch = JSON.parse(raw || '{}');
-      for (const key of ['ocr', 'route', 'compose', 'verify', 'scenario'] as const) {
+      for (const key of ['ocr', 'ocrByModel', 'route', 'compose', 'verify', 'scenario'] as const) {
         if (patch[key]) (state as any)[key] = patch[key];
       }
       res.writeHead(204).end();

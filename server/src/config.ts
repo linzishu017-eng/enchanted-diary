@@ -10,6 +10,8 @@ export interface Config {
   anthropicApiKey?: string;
   replyModel: string;
   handwritingModel: string;
+  /** Re-reads unsure handwriting with this model before the diary answers. Undefined = off. */
+  handwritingFallbackModel?: string;
   effort: Effort;
   replyMaxTokens: number;
   handwritingMaxTokens: number;
@@ -40,6 +42,13 @@ function int(value: string | undefined, fallback: number, min: number, max: numb
   return Math.min(max, Math.max(min, parsed));
 }
 
+/** Unset means the default stronger reader; "off" (or "none") disables the second look. */
+function fallbackModel(value: string | undefined): string | undefined {
+  const model = value?.trim();
+  if (model === undefined || model === '') return 'claude-sonnet-5-5';
+  return /^(off|none)$/i.test(model) ? undefined : model;
+}
+
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
   const effort = env.CLAUDE_EFFORT?.trim();
   return {
@@ -50,6 +59,7 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     anthropicApiKey: env.ANTHROPIC_API_KEY?.trim() || undefined,
     replyModel: env.CLAUDE_REPLY_MODEL?.trim() || 'claude-haiku-5-5',
     handwritingModel: env.CLAUDE_HANDWRITING_MODEL?.trim() || 'claude-haiku-5-5',
+    handwritingFallbackModel: fallbackModel(env.CLAUDE_HANDWRITING_FALLBACK_MODEL),
     effort: EFFORT_LEVELS.find((level) => level === effort) ?? 'low',
     // Thinking tokens count toward these caps, so leave headroom above the ~60-word replies.
     replyMaxTokens: int(env.REPLY_MAX_TOKENS, 1024, 256, 4096),

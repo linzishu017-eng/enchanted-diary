@@ -1,7 +1,10 @@
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { DiaryApiError, fetchHealth, recognizeHandwriting, streamReply, type DiaryTurn, type Recognition } from '../lib/api';
 import { saveMemories } from '../lib/memory';
+import { createPauseTimer } from '../lib/pauseTimer';
+import { lingerMs } from '../lib/readingTime';
 import { useSettings } from '../lib/settings';
 import { HandwritingCanvas, type HandwritingCanvasHandle } from './HandwritingCanvas';
 import { EraseIcon, KeysIcon, QuillIcon, UndoIcon } from './Icons';
@@ -12,8 +15,10 @@ import { VanishingText } from './VanishingText';
 
 type Mode = 'handwriting' | 'typing';
 /**
- * composing → vanishing → (reviewing →) listening → replying → replied (→ composing on the next stroke).
- * "reviewing" shows what the diary read from handwriting so it can be corrected.
+ * composing → vanishing → (reviewing →) listening → replying → replied → composing.
+ * "reviewing" shows what the diary read from handwriting so it can be corrected. A reply goes
+ * back to "composing" when new writing begins, or on its own once it has been read and its ink
+ * has faded.
  */
 type Phase = 'composing' | 'vanishing' | 'reviewing' | 'listening' | 'replying' | 'replied';
 
@@ -25,8 +30,8 @@ interface Reply {
 }
 
 const VANISH_MS = 2600;
-/** With auto-submit on, a pause this long after the last stroke ends the message. */
-const PAUSE_TO_SUBMIT_MS = 3500;
+/** How long a read reply takes to sink back into the page. */
+const INK_FADE_MS = 2600;
 const MODE_KEY = 'enchanted-diary:mode';
 
 const WHISPERS = {
@@ -70,6 +75,7 @@ interface Props {
 export function Diary({ memories, onMemoriesChange }: Props) {
   const reducedMotion = useReducedMotion() ?? false;
   const vanishMs = reducedMotion ? 500 : VANISH_MS;
+  const inkFadeMs = reducedMotion ? 500 : INK_FADE_MS;
 
   const [mode, setMode] = useState<Mode>(initialMode);
   const [phase, setPhase] = useState<Phase>('composing');
@@ -78,6 +84,8 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   const [vanishingText, setVanishingText] = useState<string | null>(null);
   const [canvasVanishing, setCanvasVanishing] = useState(false);
   const [reply, setReply] = useState<Reply | null>(null);
+  const [fadingReplyId, setFadingReplyId] = useState<number | null>(null);
+  const [pausePending, setPausePending] = useState(false);
   const [readBack, setReadBack] = useState<Recognition | null>(null);
   const [settings, updateSettings] = useSettings();
   const [settingsOpen, setSettingsOpen] = useState(false);
@@ -115,28 +123,62 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   }, [mode, canWrite]);
   const canSubmit = canWrite && (mode === 'handwriting' ? hasInk : draft.trim().length > 0);
 
-  const pauseTimer = useRef<number | undefined>(undefined);
-  const submitRef = useRef<() => void>(() => {});
-  const cancelPause = useCallback(() => window.clearTimeout(pauseTimer.current), []);
-  const armPause = useCallback(() => {
-    window.clearTimeout(pauseTimer.current);
-    if (!settingsRef.current.autoSubmit) return;
-    pauseTimer.current = window.setTimeout(() => {
-      // Never take the page while the pen is still on it.
-      if (canvas.current?.isWriting()) return;
-      submitRef.current();
-    }, PAUSE_TO_SUBMIT_MS);
-  }, []);
+  // Set the moment a message is taken and released only once the diary is ready for writing
+  // again, so a double tap, Enter + tap, or the pause timer racing the quill sends it once.
+  const submitting = useRef(false);
   useEffect(() => {
-    if (!settings.autoSubmit) window.clearTimeout(pauseTimer.current);
-  }, [settings.autoSubmit]);
-  useEffect(() => cancelPause, [cancelPause]);
+    if (canWrite) submitting.current = false;
+  }, [canWrite]);
+
+  const submitRef = useRef<() => void>(() => {});
+  const pauseTimer = useMemo(
+    () =>
+      createPauseTimer({
+        delayMs: () => settingsRef.current.pauseMs,
+        enabled: () => settingsRef.current.autoSubmit,
+        // Never take the page while the pen is still on it.
+        isWriting: () => canvas.current?.isWriting() ?? false,
+        onFire: () => submitRef.current(),
+        onPendingChange: setPausePending,
+      }),
+    [],
+  );
+  const cancelPause = pauseTimer.cancel;
+  const armPause = pauseTimer.arm;
+  useEffect(() => {
+    if (!settings.autoSubmit) pauseTimer.cancel();
+  }, [settings.autoSubmit, pauseTimer]);
+  useEffect(() => pauseTimer.cancel, [pauseTimer]);
 
   /** The diary's previous answer sinks back into the page when new writing begins. */
   const beginWriting = useCallback(() => {
     setReply(null);
     setPhase('composing');
   }, []);
+
+  // Once a reply is fully written, leave it long enough to read (plus five seconds), then let
+  // the ink fade and give the page back. Each timer belongs to one reply: a newer reply, new
+  // writing, a mode switch or unmounting cancels it, and it can only ever clear its own reply.
+  const settled = phase === 'replied' && reply?.complete;
+  const settledId = settled ? reply.id : null;
+  const settledText = settled ? reply.text : '';
+  useEffect(() => {
+    if (settledId === null) return;
+    const timer = window.setTimeout(() => setFadingReplyId(settledId), lingerMs(settledText));
+    return () => window.clearTimeout(timer);
+  }, [settledId, settledText]);
+
+  const fading = fadingReplyId !== null && reply?.id === fadingReplyId;
+  useEffect(() => {
+    if (!fading || fadingReplyId === null) return;
+    const id = fadingReplyId;
+    const timer = window.setTimeout(() => {
+      setFadingReplyId(null);
+      setReply((r) => (r?.id === id ? null : r));
+      setPhase((p) => (p === 'replied' ? 'composing' : p));
+    }, inkFadeMs);
+    return () => window.clearTimeout(timer);
+  }, [fading, fadingReplyId, inkFadeMs]);
 
   const whisper = (text: string) => {
     setReply({ id: ++replyId.current, text, complete: true, tone: 'faint' });
@@ -193,13 +235,18 @@ export function Diary({ memories, onMemoriesChange }: Props) {
 
   const submit = async () => {
     cancelPause();
-    if (!canSubmit || canvas.current?.isWriting()) return;
+    if (!canSubmit || submitting.current || canvas.current?.isWriting()) return;
+    if (mode === 'handwriting' && canvas.current?.isEmpty()) return;
+    submitting.current = true;
 
     let image: string | null = null;
     let typed: string | null = null;
     if (mode === 'handwriting') {
       image = canvas.current?.exportImage() ?? null;
-      if (!image) return;
+      if (!image) {
+        submitting.current = false;
+        return;
+      }
       setCanvasVanishing(true);
     } else {
       typed = draft.trim();
@@ -267,11 +314,27 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   submitRef.current = () => void submit();
 
   const handleKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-      event.preventDefault();
-      void submit();
-    }
+    // keyCode 229: Safari reports the Enter that confirms a Chinese/Japanese IME candidate this
+    // way, after the composition has already ended. That Enter picks the words; it must not send.
+    if (event.key !== 'Enter' || event.shiftKey || event.nativeEvent.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
+    void submit();
   };
+
+  // Some iOS keyboards (and dictation) never send a usable Enter keydown; their Return/Send key
+  // only arrives as a line break being inserted. Treat that as sending too.
+  useEffect(() => {
+    const field = textarea.current;
+    if (!field) return;
+    const onBeforeInput = (event: InputEvent) => {
+      if (event.isComposing) return;
+      if (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph') return;
+      event.preventDefault();
+      submitRef.current();
+    };
+    field.addEventListener('beforeinput', onBeforeInput);
+    return () => field.removeEventListener('beforeinput', onBeforeInput);
+  }, [mode, vanishingText]);
 
   // Ctrl/⌘ + Enter submits from anywhere, including handwriting mode.
   useEffect(() => {
@@ -288,12 +351,33 @@ export function Diary({ memories, onMemoriesChange }: Props) {
   const toggleMode = () => {
     if (phase === 'replied') beginWriting();
     cancelPause();
-    setMode((m) => (m === 'handwriting' ? 'typing' : 'handwriting'));
+    if (mode === 'typing') {
+      // Close the iOS keyboard first so the page returns to full size before the canvas shows.
+      textarea.current?.blur();
+      setMode('handwriting');
+      return;
+    }
+    // Render the textarea now and focus it inside this tap: iOS only opens the keyboard for a
+    // focus that happens during a user gesture, not in a later effect.
+    flushSync(() => setMode('typing'));
+    if (canWrite) textarea.current?.focus({ preventScroll: true });
+  };
+
+  /**
+   * Tapping a control must not blur the textarea first: on iOS that starts closing the keyboard
+   * and resizing the page under the finger, and the tap then lands on nothing.
+   */
+  const keepFocus = (event: React.MouseEvent) => event.preventDefault();
+
+  /** Long-presses anywhere on the page (outside the text field) must not start a text selection. */
+  const blockSelection = (event: React.SyntheticEvent) => {
+    const target = event.target as HTMLElement;
+    if (!target.closest('textarea, input')) event.preventDefault();
   };
   const showHint = phase === 'composing' && !reply && !hasInk && mode === 'handwriting';
 
   return (
-    <div className="writing-surface relative h-full w-full">
+    <div className="writing-surface relative h-full w-full" data-mode={mode} onContextMenu={blockSelection}>
       <SettingsRibbon
         open={settingsOpen}
         onOpenChange={setSettingsOpen}
@@ -306,6 +390,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
         type="button"
         className="page-control page-control--corner absolute top-2 right-2 z-20"
         onClick={toggleMode}
+        onMouseDown={keepFocus}
         disabled={phase === 'reviewing'}
         aria-label={mode === 'handwriting' ? 'Switch to typing' : 'Switch to handwriting'}
         title={mode === 'handwriting' ? 'Type instead' : 'Write by hand'}
@@ -394,6 +479,8 @@ export function Diary({ memories, onMemoriesChange }: Props) {
               complete={reply.complete}
               tone={reply.tone}
               reducedMotion={reducedMotion}
+              fading={fading}
+              fadeMs={inkFadeMs}
               onRevealed={() => setPhase((p) => (p === 'replying' ? 'replied' : p))}
             />
           )}
@@ -417,7 +504,17 @@ export function Diary({ memories, onMemoriesChange }: Props) {
         <div className="flex gap-2">
           {mode === 'handwriting' && hasInk && canWrite && (
             <>
-              <button type="button" className="page-control" onClick={() => canvas.current?.undo()} aria-label="Undo last stroke" title="Undo">
+              <button
+                type="button"
+                className="page-control"
+                onClick={() => {
+                  canvas.current?.undo();
+                  if (canvas.current?.isEmpty()) cancelPause();
+                  else armPause();
+                }}
+                aria-label="Undo last stroke"
+                title="Undo"
+              >
                 <UndoIcon width={18} height={18} />
               </button>
               <button type="button" className="page-control" onClick={() => canvas.current?.clear()} aria-label="Clear the page" title="Clear">
@@ -428,8 +525,10 @@ export function Diary({ memories, onMemoriesChange }: Props) {
         </div>
         <button
           type="button"
-          className="page-control page-control--seal"
+          className={`page-control page-control--seal ${pausePending && canSubmit ? 'page-control--awaiting' : ''}`}
+          style={{ '--pause-ms': `${settings.pauseMs}ms` } as React.CSSProperties}
           onClick={() => void submit()}
+          onMouseDown={keepFocus}
           disabled={!canSubmit}
           aria-label="Give your words to the diary"
           title={settings.autoSubmit ? 'Give your words to the diary (or simply pause)' : 'Give your words to the diary'}
