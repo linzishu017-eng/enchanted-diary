@@ -571,6 +571,18 @@ body {
   outline: none;
 }
 
+.settings-foot {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.settings-edition {
+  font-size: 0.7rem;
+  color: var(--color-ink-faded);
+  opacity: 0.45;
+}
+
 .settings-close {
   display: block;
   margin-left: auto;

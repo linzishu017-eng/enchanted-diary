@@ -101,9 +101,13 @@ export function SettingsRibbon({ open, onOpenChange, settings, onChange, needsAc
               </label>
             )}
 
-            <button type="button" className="settings-close" onClick={() => onOpenChange(false)}>
-              close
-            </button>
+            <div className="settings-foot">
+              {/* Which build this device is running, to tell a stale cached copy from the latest one. */}
+              <span className="settings-edition">edition {__BUILD_COMMIT__}</span>
+              <button type="button" className="settings-close" onClick={() => onOpenChange(false)}>
+                close
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

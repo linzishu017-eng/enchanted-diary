@@ -33,3 +33,15 @@ describe('reading time', () => {
     expect(lingerMs('')).toBe(5000);
   });
 });
+
+describe('LIN’s examples', () => {
+  const words = (n: number) => Array.from({ length: n }, () => 'word').join(' ');
+  it.each([
+    [20, 6_000, 11_000],
+    [50, 15_000, 20_000],
+    [100, 30_000, 35_000],
+  ])('%i English words: %i ms reading, fading starts at %i ms', (count, reading, linger) => {
+    expect(readingMs(words(count))).toBe(reading);
+    expect(lingerMs(words(count))).toBe(linger);
+  });
+});
