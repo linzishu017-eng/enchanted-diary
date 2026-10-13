@@ -41,7 +41,7 @@ const oracle = createClaudeOracle({
 });
 
 /** Runs one turn and reports the reply plus the routing and grounding decisions it logged. */
-async function turn(message: string) {
+async function turn(message: string, using = oracle) {
   const events: string[] = [];
   const log = console.log;
   console.log = (line?: unknown, ...rest: unknown[]) => {
@@ -51,7 +51,7 @@ async function turn(message: string) {
   let reply = '';
   let deltas = 0;
   try {
-    for await (const text of oracle.reply({ message, history: [] })) {
+    for await (const text of using.reply({ message, history: [] })) {
       reply += text;
       deltas++;
     }
@@ -116,6 +116,29 @@ for (const message of ['What is your favourite food?', '你有兄弟姐妹吗？
   check(
     events.includes('kind=personal') && !events.includes('outcome=answered'),
     `no invented answer to ${JSON.stringify(message)}`,
+    `[${events}]: ${reply}`,
+  );
+}
+
+// Lin's real knowledge base: paraphrases (and broken grammar) of one question it answers.
+const linOracle = createClaudeOracle({
+  client,
+  model: config.replyModel,
+  maxTokens: config.replyMaxTokens,
+  effort: config.effort,
+  knowledge: loadKnowledgeBase(new URL('../knowledge/', import.meta.url).pathname),
+});
+for (const message of [
+  'why lin do this diary',
+  'Why did Lin create this diary?',
+  'Why did he make this?',
+  'What inspired Lin to build Enchanted Diary?',
+  "What's the purpose of this diary?",
+]) {
+  const { reply, events } = await turn(message, linOracle);
+  check(
+    events.includes('outcome=answered') && /harry potter/i.test(reply),
+    `paraphrase answered from Lin's knowledge base: ${JSON.stringify(message)}`,
     `[${events}]: ${reply}`,
   );
 }

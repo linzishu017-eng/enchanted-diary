@@ -287,7 +287,7 @@ test('switching between typing and handwriting keeps unsent words and ink, at an
   // Switching mid-reply works too, and back again.
   await field(page).fill('again');
   await quill(page).tap();
-  await expect(page.locator('.ink-blot, .ink-reply').first()).toBeVisible({ timeout: 10_000 });
+  await expect(page.locator('.ink-absorb, .ink-reply').first()).toBeVisible({ timeout: 10_000 });
   await toHandwriting(page).tap();
   await expect(page.locator('canvas')).toBeVisible();
   await toTyping(page).tap();
@@ -332,3 +332,40 @@ for (const phone of [
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   });
 }
+
+test('while the diary finds its answer the page stays still: no spinner, no "thinking", nothing technical', async ({ page }) => {
+  await openDiary(page);
+  // Hold the answer back for a while, as a slow network or a slow model would.
+  await page.route('**/api/reply', async (route) => {
+    await new Promise((resolve) => setTimeout(resolve, 6000));
+    await route.continue();
+  });
+  await toTyping(page).tap();
+  await field(page).fill('why lin do this diary');
+  await quill(page).tap();
+
+  // The words sink into the parchment; sighted visitors see only a faint, still dampness.
+  await expect(page.getByRole('status')).toHaveText('Your words sink into the page.');
+  await page.waitForTimeout(3500);
+  await expect(page.getByRole('status')).toHaveText('The diary is writing back.');
+  await expect(page.locator('.ink-absorb')).toBeVisible();
+  await expect(page.locator('.ink-reply, .ink-blot, [role="progressbar"], progress')).toHaveCount(0);
+  const visible = await page.evaluate(() => {
+    const clone = document.body.cloneNode(true) as HTMLElement;
+    clone.querySelectorAll('.sr-only, script, style').forEach((el) => el.remove());
+    return clone.innerText ?? clone.textContent;
+  });
+  expect(visible).not.toMatch(/thinking|generating|loading|processing|\bOCR\b|claude|\bAPI\b|token|model/i);
+  // Still: nothing on the page is animating in a loop.
+  const looping = await page.evaluate(() =>
+    document.getAnimations().filter((a) => (a.effect?.getTiming().iterations ?? 1) === Infinity).length,
+  );
+  expect(looping).toBe(0);
+
+  // Then the answer writes itself in, and the dampness dries.
+  await expect(page.locator('.ink-reply')).toHaveAttribute('aria-label', 'I read "why lin do this diary". I remember 0 earlier pages.', {
+    timeout: 20_000,
+  });
+  await expect(page.locator('.ink-absorb')).toHaveCount(0);
+  await expect(page.getByRole('status')).toHaveText('');
+});

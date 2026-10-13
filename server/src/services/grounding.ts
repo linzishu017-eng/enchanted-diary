@@ -9,12 +9,27 @@ export interface Citation {
 
 export type CitationCheck = { ok: true } | { ok: false; reason: 'no_citations' | 'unknown_passage' | 'quote_not_found' };
 
-/** Case, width, spacing and punctuation never decide whether a quote matches. */
+/** Case, width, accents, spacing and punctuation never decide whether a quote matches ("resume" = "résumé"). */
 export function normalizeForMatch(text: string): string {
   return text
     .normalize('NFKC')
     .toLowerCase()
+    .normalize('NFD')
+    .replace(/\p{M}+/gu, '')
+    .normalize('NFC')
     .replace(/[^\p{L}\p{N}]+/gu, '');
+}
+
+/** A quote shortened with an ellipsis ("inspired by … Harry Potter") is checked piece by piece. */
+function quoteFragments(quote: string): string[] {
+  // Memories reach the model XML-escaped, so a quote may carry "&amp;" where the file has "&".
+  return quote
+    .replace(/&amp;/g, '&')
+    .replace(/&lt;/g, '<')
+    .replace(/&gt;/g, '>')
+    .split(/…|\.{3,}|\[\s*(?:…|\.{3})\s*\]/)
+    .map(normalizeForMatch)
+    .filter((fragment) => fragment.length > 0);
 }
 
 /**
@@ -27,8 +42,9 @@ export function checkCitations(citations: Citation[], shown: readonly KnowledgeC
   for (const citation of citations) {
     const chunk = byId.get(citation.id.trim());
     if (!chunk) return { ok: false, reason: 'unknown_passage' };
-    const quote = normalizeForMatch(citation.quote);
-    if (quote.length < 2 || !normalizeForMatch(`${chunk.title} ${chunk.text}`).includes(quote)) {
+    const fragments = quoteFragments(citation.quote);
+    const passage = normalizeForMatch(`${chunk.title} ${chunk.text}`);
+    if (fragments.length === 0 || !fragments.every((fragment) => fragment.length >= 2 && passage.includes(fragment))) {
       return { ok: false, reason: 'quote_not_found' };
     }
   }

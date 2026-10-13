@@ -6,7 +6,16 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createApp, type AppDependencies } from '../src/app.js';
 import { loadConfig } from '../src/config.js';
-import { CASUAL_INSTRUCTIONS, COMPOSE_INSTRUCTIONS, createClaudeOracle, ROUTER_INSTRUCTIONS, toMessages, VERIFY_INSTRUCTIONS } from '../src/services/diary.js';
+import {
+  CASUAL_INSTRUCTIONS,
+  COMPOSE_INSTRUCTIONS,
+  createClaudeOracle,
+  DIARY_NAME,
+  ROUTER_INSTRUCTIONS,
+  routerInstructions,
+  toMessages,
+  VERIFY_INSTRUCTIONS,
+} from '../src/services/diary.js';
 import { deflection } from '../src/services/grounding.js';
 import { createClaudeRecognizer, normalizeRecognizedText } from '../src/services/handwriting.js';
 import { chunkKnowledge, createKnowledgeBase, loadKnowledgeBase, type KnowledgeBase } from '../src/services/knowledge.js';
@@ -25,6 +34,8 @@ beforeEach(() => {
   mock.state.route = { kind: 'casual', search: '' };
   mock.state.compose = { answerable: false, reply: 'That page is sealed.', citations: [] };
   mock.state.verify = { supported: true, unsupported: [] };
+  mock.state.composeQueue = [];
+  mock.state.verifyQueue = [];
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 
@@ -243,8 +254,10 @@ describe('grounded answers about the keeper (mock API)', () => {
     expect(compose.system).not.toContain('TEST FIXTURE'); // HTML comments are not knowledge
     expect(compose.messages.at(-1)).toEqual({ role: 'user', content: 'Where did you study?' });
     expect(verify.system).toBe(VERIFY_INSTRUCTIONS);
+    // The verifier judges against every memory the composer saw, with the question for context.
+    expect(verify.messages[0].content).toMatch(/^<question>Where did you study\?<\/question>\n<memories>/);
     expect(verify.messages[0].content).toContain('<memory id="K2"');
-    expect(verify.messages[0].content).not.toContain('<memory id="K3"'); // only the cited evidence
+    expect(verify.messages[0].content).toContain('<memory id="K3"');
     expect(verify.messages[0].content).toContain('<reply>My keeper studied marine biology');
   });
 
@@ -296,7 +309,11 @@ describe('grounded answers about the keeper (mock API)', () => {
     mock.state.compose = { answerable: true, reply: 'My keeper studied astronomy at Oxford.', citations };
     const text = await replyOf(server(5_000, WREN), 'Where did you study?');
     expect(isDeflection(text, 'Where did you study?')).toBe(true);
-    expect(mock.requests).toHaveLength(2); // the verifier is never asked
+    // One rewrite is asked for, it fails the same check, and the verifier is never asked.
+    const [, first, rewrite] = mock.requests.map((r) => r.body);
+    expect(mock.requests).toHaveLength(3);
+    expect(first.system).not.toContain('Your previous draft was rejected');
+    expect(rewrite.system).toContain('Your previous draft was rejected');
   });
 
   it('refuses when the verifier finds an unsupported claim', async () => {
@@ -329,6 +346,112 @@ describe('grounded answers about the keeper (mock API)', () => {
     mock.state.scenario = { kind: 'refusal', only: 'structured' };
     const events = ndjson((await request(server(5_000, WREN)).post('/api/reply').send({ message: 'Where did you study?' })).text);
     expect(events).toEqual([{ type: 'error', code: 'reply_refused', message: 'The diary will not answer that.' }]);
+  });
+});
+
+/** Lin's real knowledge base, as deployed. Only the facts already in it are used. */
+const LIN = loadKnowledgeBase(new URL('../knowledge/', import.meta.url).pathname);
+const asXml = (text: string) => text.replace(/&/g, '&amp;');
+const CREATION = LIN.chunks.find((chunk) => chunk.title.endsWith('Why did you create Enchanted Diary?'))!;
+
+describe('paraphrased questions about why the diary was made (regression)', () => {
+  // "why lin do this diary" was refused although the knowledge base answers it. These phrasings
+  // must all reach the same memory; nothing below matches on the wording of the question.
+  const PARAPHRASES = [
+    'why lin do this diary',
+    'Why did Lin create this diary?',
+    'Why Lin do this diary?',
+    'Why did he make this?',
+    'What inspired Lin to build Enchanted Diary?',
+    "What's the purpose of this diary?",
+  ];
+  const ANSWER = 'My keeper was inspired by the magical diary in Harry Potter, and made me as an unconventional resume of sorts.';
+
+  it('finds the memory that answers it in the deployed knowledge base', () => {
+    expect(CREATION.kind).toBe('fact');
+    expect(CREATION.text).toMatch(/inspired by the magical diary in Harry Potter/);
+    // Small enough to be shown whole: every phrasing is composed with the answer in view.
+    for (const message of PARAPHRASES) expect(LIN.retrieve(message)).toContainEqual(CREATION);
+  });
+
+  it('tells the router what the memories cover and that the diary\'s origin is about the keeper', () => {
+    const system = routerInstructions(LIN);
+    expect(system).toContain(ROUTER_INSTRUCTIONS);
+    expect(system).toContain('<topics>');
+    expect(system).toContain(asXml(CREATION.title));
+    expect(system).not.toContain('Harry Potter'); // titles only, never the facts themselves
+    expect(ROUTER_INSTRUCTIONS).toMatch(/who made the diary, why it was made, what inspired it, or what it is for are "personal"/);
+    expect(ROUTER_INSTRUCTIONS).toMatch(/spelling and grammar mistakes/);
+    expect(routerInstructions(EMPTY)).toBe(ROUTER_INSTRUCTIONS);
+  });
+
+  it('tells the composer and the verifier that the diary is the project its keeper made', () => {
+    expect(COMPOSE_INSTRUCTIONS).toContain(`"This diary", "this", "you", and "these pages" mean you, the ${DIARY_NAME}`);
+    expect(COMPOSE_INSTRUCTIONS).toMatch(/grammar mistakes, missing words, and indirect phrasing/);
+    expect(VERIFY_INSTRUCTIONS).toContain(`The diary is the "${DIARY_NAME}" its keeper created`);
+    expect(VERIFY_INSTRUCTIONS).toMatch(/question is given only as context; it supports nothing/);
+  });
+
+  it.each(PARAPHRASES)('answers %j from the knowledge base instead of refusing', async (message) => {
+    mock.state.route = { kind: 'personal', search: 'create diary inspired purpose' };
+    mock.state.compose = {
+      answerable: true,
+      reply: ANSWER,
+      // Models often drop accents and shorten quotes; neither may sink a true answer.
+      citations: [{ id: CREATION.id, quote: 'Lin was inspired by … Harry Potter. … almost like an unconventional resume.' }],
+    };
+    expect(await replyOf(server(5_000, LIN), message)).toBe(ANSWER);
+
+    const [routing, compose, verify] = mock.requests.map((r) => r.body);
+    expect(routing.system).toContain(asXml(CREATION.title));
+    expect(compose.system).toContain(`<memory id="${CREATION.id}" kind="fact"`);
+    expect(verify.messages[0].content).toContain(`<question>${message}</question>`);
+    expect(verify.messages[0].content).toContain('inspired by the magical diary in Harry Potter');
+  });
+
+  it('rewrites a draft once when the verifier rejects one added detail, and shows only the checked rewrite', async () => {
+    mock.state.route = { kind: 'personal', search: 'create diary' };
+    mock.state.composeQueue = [
+      {
+        answerable: true,
+        reply: 'My keeper made me one rainy night in 2024, inspired by the magical diary in Harry Potter.',
+        citations: [{ id: CREATION.id, quote: 'inspired by the magical diary in Harry Potter' }],
+      },
+      { answerable: true, reply: ANSWER, citations: [{ id: CREATION.id, quote: 'inspired by the magical diary in Harry Potter' }] },
+    ];
+    mock.state.verifyQueue = [{ supported: false, unsupported: ['made one rainy night in 2024'] }];
+    expect(await replyOf(server(5_000, LIN), 'why lin do this diary')).toBe(ANSWER);
+
+    const bodies = mock.requests.map((r) => r.body);
+    expect(bodies).toHaveLength(5); // route, compose, verify, rewrite, verify
+    expect(bodies[3].system).toContain('- made one rainy night in 2024');
+    expect(bodies[3].system).toContain('<rejected_draft>My keeper made me one rainy night in 2024');
+    expect(bodies[4].messages[0].content).toContain(`<reply>${ANSWER}</reply>`);
+  });
+
+  it('still refuses when the rewrite also adds a fact the knowledge base does not hold', async () => {
+    mock.state.route = { kind: 'personal', search: 'create diary' };
+    mock.state.compose = {
+      answerable: true,
+      reply: 'My keeper made me for a class at Taylor\'s University.',
+      citations: [{ id: CREATION.id, quote: 'inspired by the magical diary in Harry Potter' }],
+    };
+    mock.state.verify = { supported: false, unsupported: ['made for a class'] };
+    const text = await replyOf(server(5_000, LIN), 'Why did he make this?');
+    expect(isDeflection(text, 'Why did he make this?')).toBe(true);
+    expect(mock.requests).toHaveLength(5); // never more than one rewrite
+  });
+
+  it('refuses a fact that is absent from the knowledge base, even after a rewrite', async () => {
+    mock.state.route = { kind: 'personal', search: 'siblings brother sister' };
+    mock.state.compose = {
+      answerable: true,
+      reply: 'My keeper has two sisters.',
+      citations: [{ id: CREATION.id, quote: 'Lin has two sisters' }],
+    };
+    const text = await replyOf(server(5_000, LIN), 'does lin have sibling');
+    expect(isDeflection(text, 'does lin have sibling')).toBe(true);
+    expect(text).not.toMatch(/sister/);
   });
 });
 
