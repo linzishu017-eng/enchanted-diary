@@ -7,13 +7,12 @@ const FIRST_LINE = "So, you've found it. Most people only read what's written on
 const LAST_LINE = 'The diary may close, but curiosity should never end.';
 
 /** Opens the diary as a brand-new visitor (no memories, no puzzle progress). */
-async function openFresh(page: Page, settings?: object) {
+async function openFresh(page: Page) {
   await page.goto('/');
-  await page.evaluate((stored) => {
+  await page.evaluate(() => {
     localStorage.clear();
     sessionStorage.clear();
-    if (stored) localStorage.setItem('enchanted-diary:settings', JSON.stringify(stored));
-  }, settings);
+  });
   await page.reload();
   await openCover(page);
 }
@@ -60,6 +59,19 @@ test('typed: the clue, then the first word opens Page XIII without calling Claud
   await expect(page.getByLabel('Your message to the diary')).toBeEnabled();
   await type(page, 'Hello again');
   await expect.poll(() => replyText(page), { timeout: 20_000 }).toContain('I read "Hello again"');
+});
+
+test('the clue fades like any reply, but Page XIII stays open until it is closed', async ({ page }) => {
+  await openFresh(page);
+  await type(page, 'Do you have any secrets?');
+  await expect.poll(() => replyText(page), { timeout: 20_000 }).toBe(CLUE);
+  // Reading time plus five seconds, then the ink sinks back into the page.
+  await expect(page.locator('.ink-reply')).toHaveCount(0, { timeout: 25_000 });
+
+  await type(page, 'curious');
+  await expect(pageXiii(page)).toBeVisible({ timeout: 10_000 });
+  await page.waitForTimeout(20_000); // well past any reply's fade timer
+  await expect(pageXiii(page)).toBeVisible();
 });
 
 test('Escape also closes Page XIII', async ({ page }) => {
@@ -127,7 +139,7 @@ test('repeat visits: progress lasts for the session, then the next visitor start
 });
 
 test('handwriting with pause-to-submit: the clue and the key both work by hand', async ({ page }) => {
-  await openFresh(page, { autoSubmit: true, review: 'unsure', accessCode: '' });
+  await openFresh(page); // pause-to-submit is on by default
 
   await mockApi.set({ ocr: { text: 'Any secrets?', unclear: false } });
   await draw(page, HI);
@@ -144,7 +156,10 @@ test('handwriting with pause-to-submit: the clue and the key both work by hand',
 });
 
 test('handwriting: a corrected reading can unlock the page', async ({ page }) => {
-  await openFresh(page, { autoSubmit: false, review: 'unsure', accessCode: '' });
+  await openFresh(page);
+  await page.getByRole('button', { name: 'Diary settings' }).first().click();
+  await page.getByLabel('when it is unsure').check();
+  await page.getByRole('button', { name: 'close' }).click();
   await page.evaluate(() => sessionStorage.setItem('enchanted-diary:page-xiii', 'clued'));
 
   await mockApi.set({ ocr: { text: 'Curiovs', unclear: true } });

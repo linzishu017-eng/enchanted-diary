@@ -169,7 +169,9 @@ describe('pause-to-submit, through the real component', () => {
   });
 });
 
-describe('a reply fades after its reading time + 5 s, through the real component', () => {
+// Writing a 100-word reply letter by letter is thousands of fake-timer steps; on a slow machine
+// that takes longer than Vitest's default 5 s of real time.
+describe('a reply fades after its reading time + 5 s, through the real component', { timeout: 30_000 }, () => {
   for (const [count, expectedMs] of [
     [20, 11_000],
     [50, 20_000],
