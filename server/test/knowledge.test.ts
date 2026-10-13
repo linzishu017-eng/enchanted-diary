@@ -114,11 +114,19 @@ describe('grounding checks', () => {
     expect(normalizeForMatch('Ｈａｒｂｏｕｒｓｉｄｅ，College!')).toBe('harboursidecollege');
   });
 
+  it('accepts a quote whose accents were dropped, or which was shortened with an ellipsis', () => {
+    expect(normalizeForMatch('an unconventional Résumé')).toBe(normalizeForMatch('an unconventional resume'));
+    expect(checkCitations([{ id: 'K1', quote: 'studied marine … Harbourside College' }], shown)).toEqual({ ok: true });
+    expect(checkCitations([{ id: 'K1', quote: 'studied marine [...] Harbourside College' }], shown)).toEqual({ ok: true });
+  });
+
   it('rejects missing citations, unknown passages, and invented quotes', () => {
     expect(checkCitations([], shown)).toEqual({ ok: false, reason: 'no_citations' });
     expect(checkCitations([{ id: 'K7', quote: 'Harbourside' }], shown)).toEqual({ ok: false, reason: 'unknown_passage' });
     expect(checkCitations([{ id: 'K1', quote: 'studied at Oxford' }], shown)).toEqual({ ok: false, reason: 'quote_not_found' });
     expect(checkCitations([{ id: 'K1', quote: '.' }], shown)).toEqual({ ok: false, reason: 'quote_not_found' });
+    expect(checkCitations([{ id: 'K1', quote: 'marine biology … at Oxford' }], shown)).toEqual({ ok: false, reason: 'quote_not_found' });
+    expect(checkCitations([{ id: 'K1', quote: '… x …' }], shown)).toEqual({ ok: false, reason: 'quote_not_found' });
   });
 
   it('deflects in the language of the question', () => {

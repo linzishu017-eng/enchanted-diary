@@ -31,6 +31,9 @@ export interface MockState {
   route: { kind: 'casual' | 'personal'; search: string };
   compose: { answerable: boolean; reply: string; citations: Array<{ id: string; quote: string }> };
   verify: { supported: boolean; unsupported: string[] };
+  /** Answers used once each, in order, before falling back to `compose` / `verify`. */
+  composeQueue: MockState['compose'][];
+  verifyQueue: MockState['verify'][];
   scenario: Scenario;
   /** Builds the streamed reply from the request; defaults to an echo the tests can assert on. */
   reply: (body: any) => string;
@@ -65,14 +68,16 @@ const DEFAULTS = () => ({
   route: { kind: 'casual' as const, search: '' },
   compose: { answerable: false, reply: 'That page is sealed.', citations: [] },
   verify: { supported: true, unsupported: [] },
+  composeQueue: [] as MockState['compose'][],
+  verifyQueue: [] as MockState['verify'][],
 });
 
 /** Which structured answer a non-streamed request is asking for, judged by its JSON schema. */
 function structuredAnswer(body: any, state: MockState): object {
   const fields = body.output_config?.format?.schema?.properties ?? {};
   if ('kind' in fields) return state.route;
-  if ('answerable' in fields) return state.compose;
-  if ('supported' in fields) return state.verify;
+  if ('answerable' in fields) return state.composeQueue.shift() ?? state.compose;
+  if ('supported' in fields) return state.verifyQueue.shift() ?? state.verify;
   return state.ocrByModel[body.model] ?? state.ocr;
 }
 
@@ -96,7 +101,7 @@ export async function startMockAnthropic(port = 0) {
     // Test control endpoint (only used by the e2e suite).
     if (req.url === '/__mock/state' && req.method === 'POST') {
       const patch = JSON.parse(raw || '{}');
-      for (const key of ['ocr', 'ocrByModel', 'route', 'compose', 'verify', 'scenario'] as const) {
+      for (const key of ['ocr', 'ocrByModel', 'route', 'compose', 'verify', 'composeQueue', 'verifyQueue', 'scenario'] as const) {
         if (patch[key]) (state as any)[key] = patch[key];
       }
       res.writeHead(204).end();

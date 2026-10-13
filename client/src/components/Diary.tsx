@@ -19,6 +19,11 @@ type Mode = 'handwriting' | 'typing';
  * "reviewing" shows what the diary read from handwriting so it can be corrected. A reply goes
  * back to "composing" when new writing begins, or on its own once it has been read and its ink
  * has faded.
+ *
+ * While the diary is "vanishing" (the writer's ink sinks in, and the handwriting is read) and
+ * "listening" (the answer is being found), the page shows no loading indicator of any kind: only
+ * a faint dampness where the words sank in, and, if it takes unusually long, one faint line in the
+ * diary's own hand. Screen readers hear the same states through a visually hidden live region.
  */
 type Phase = 'composing' | 'vanishing' | 'reviewing' | 'listening' | 'replying' | 'replied';
 
@@ -33,6 +38,8 @@ const VANISH_MS = 2600;
 /** How long a read reply takes to sink back into the page. */
 const INK_FADE_MS = 2600;
 const MODE_KEY = 'enchanted-diary:mode';
+/** After this long without an answer, the diary admits in faint ink that it is slow tonight. */
+export const SLOW_ANSWER_MS = 12_000;
 
 const WHISPERS = {
   unreadable: 'Your words blurred before I could read them. Write to me again, a little larger perhaps.',
@@ -43,6 +50,17 @@ const WHISPERS = {
   password: 'I answer only to those who know the word. Write it on the slip behind my ribbon.',
   weary: 'The ink must rest. Return to me a little later.',
   refused: 'Some things I will not write. Ask me something else.',
+  dried: 'The ink dried before my answer could reach you. Write to me once more.',
+} as const;
+
+/** Written faintly when an answer is slow to come, so the page never looks frozen. */
+export const PATIENCE = 'The ink is slow to rise tonight… stay a moment.';
+
+/** What a screen reader hears while the page itself stays still. */
+const ANNOUNCE = {
+  sinking: 'Your words sink into the page.',
+  answering: 'The diary is writing back.',
+  slow: 'The diary is slow tonight, and is still writing back.',
 } as const;
 
 /** The diary's own way of explaining what went wrong. */
@@ -52,6 +70,7 @@ function whisperFor(error: unknown, stage: 'reading' | 'answering'): string {
   if (code === 'access_code_required') return WHISPERS.password;
   if (code === 'rate_limited' || code === 'daily_limit' || code === 'busy') return WHISPERS.weary;
   if (code === 'reply_refused') return WHISPERS.refused;
+  if (code === 'timeout') return WHISPERS.dried;
   if (code === 'recognition_failed' || (stage === 'reading' && code === 'invalid_image')) return WHISPERS.unreadable;
   return WHISPERS.lostInk;
 }
@@ -167,6 +186,19 @@ export function Diary({ memories, onMemoriesChange }: Props) {
     const timer = window.setTimeout(() => setFadingReplyId(settledId), lingerMs(settledText));
     return () => window.clearTimeout(timer);
   }, [settledId, settledText]);
+
+  // Between giving the words away and the first letter of the answer, the page stays still.
+  const awaiting = phase === 'vanishing' || phase === 'listening';
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!awaiting) {
+      setSlow(false);
+      return;
+    }
+    const timer = window.setTimeout(() => setSlow(true), SLOW_ANSWER_MS);
+    return () => window.clearTimeout(timer);
+  }, [awaiting]);
+  const announcement = !awaiting ? '' : slow ? ANNOUNCE.slow : phase === 'vanishing' ? ANNOUNCE.sinking : ANNOUNCE.answering;
 
   const fading = fadingReplyId !== null && reply?.id === fadingReplyId;
   useEffect(() => {
@@ -434,7 +466,7 @@ export function Diary({ memories, onMemoriesChange }: Props) {
               className="typed-ink block h-full w-full resize-none bg-transparent outline-none"
               value={draft}
               disabled={!canWrite}
-              placeholder={reply ? '' : 'Write to me…'}
+              placeholder={reply || awaiting ? '' : 'Write to me…'}
               aria-label="Your message to the diary"
               enterKeyHint="send"
               autoCapitalize="sentences"
@@ -449,19 +481,38 @@ export function Diary({ memories, onMemoriesChange }: Props) {
         </div>
       )}
 
+      {/* Where the words sank in, the parchment stays faintly damp until the answer surfaces. */}
+      <AnimatePresence>
+        {awaiting && (
+          <motion.div
+            key="absorbing"
+            className="ink-absorb pointer-events-none absolute inset-0"
+            aria-hidden="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1, transition: { duration: reducedMotion ? 0 : 4, ease: 'easeOut' } }}
+            exit={{ opacity: 0, transition: { duration: reducedMotion ? 0 : 1.6, ease: 'easeIn' } }}
+          />
+        )}
+      </AnimatePresence>
+
+      <p className="sr-only" role="status" aria-live="polite">
+        {announcement}
+      </p>
+
       {/* The diary's reply, written over the page */}
       <div className="pointer-events-none absolute inset-x-0 top-0 bottom-14 flex items-start px-6 pt-11 sm:px-9">
         <AnimatePresence>
-          {phase === 'listening' && (
-            <motion.div
-              key="listening"
-              className="ink-blot"
-              initial={{ opacity: 0, scale: 0.4 }}
-              animate={{ opacity: 0.7, scale: 1 }}
-              exit={{ opacity: 0, scale: 1.4, transition: { duration: 0.6 } }}
-              aria-label="The diary is reading your words"
-              role="status"
-            />
+          {awaiting && slow && (
+            <motion.p
+              key="patience"
+              className="ink-patience"
+              aria-hidden="true"
+              initial={{ opacity: 0, filter: 'blur(4px)' }}
+              animate={{ opacity: 0.55, filter: 'blur(0px)', transition: { duration: reducedMotion ? 0 : 3 } }}
+              exit={{ opacity: 0, filter: 'blur(5px)', transition: { duration: reducedMotion ? 0 : 1.2 } }}
+            >
+              {PATIENCE}
+            </motion.p>
           )}
           {readBack && (
             <ReadBack

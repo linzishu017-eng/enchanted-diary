@@ -361,7 +361,8 @@ body {
 
 /* ---------- The diary's replies: ink surfacing from inside the paper ---------- */
 
-.ink-reply {
+.ink-reply,
+.ink-patience {
   width: 100%;
   font-family: var(--font-copperplate);
   font-size: clamp(1.15rem, 0.95rem + 0.8vw, 1.55rem);
@@ -412,21 +413,21 @@ body {
   }
 }
 
-.ink-blot {
-  width: 18px;
-  height: 18px;
-  margin: 0.8rem 0 0 0.25rem;
-  border-radius: 46% 54% 42% 58% / 55% 45% 55% 45%;
-  background: radial-gradient(circle at 45% 45%, var(--color-ink-wet), rgb(31 20 11 / 0.6) 60%, transparent 72%);
-  filter: blur(1.2px);
-  animation: blot-seep 3s ease-in-out infinite;
+/*
+ * The writer's words have sunk into the page: where they were, the parchment is faintly damp,
+ * as if the ink were still soaking through. It appears once and then holds still. It is not a
+ * progress indicator: it never pulses, spins or loops.
+ */
+.ink-absorb {
+  background:
+    radial-gradient(ellipse 70% 38% at 42% 30%, rgb(70 45 22 / 0.07), transparent 70%),
+    radial-gradient(ellipse 40% 22% at 58% 36%, rgb(40 24 10 / 0.05), transparent 75%);
+  filter: blur(6px);
 }
 
-@keyframes blot-seep {
-  50% {
-    transform: scale(1.6) rotate(25deg);
-    opacity: 0.45;
-  }
+/* The rare "slow tonight" line: the diary's own hand, fainter still (its opacity is animated). */
+.ink-patience {
+  color: var(--color-ink-faded);
 }
 
 /* ---------- Controls: barely there, drawn in faded ink ---------- */
@@ -481,7 +482,6 @@ body {
 
 @media (prefers-reduced-motion: reduce) {
   .ink-letter,
-  .ink-blot,
   .page-control--awaiting {
     animation: none;
   }

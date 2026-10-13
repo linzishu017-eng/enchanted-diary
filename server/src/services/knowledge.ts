@@ -19,6 +19,8 @@ export interface KnowledgeChunk {
 
 export interface KnowledgeBase {
   readonly chunks: readonly KnowledgeChunk[];
+  /** Heading paths of the fact passages: a table of contents of what the diary can answer. */
+  readonly topics: readonly string[];
   /** Passages relevant to `query`, best first. Small knowledge bases are returned whole, in file order. */
   retrieve(query: string, limits?: { maxChunks?: number; maxChars?: number }): KnowledgeChunk[];
 }
@@ -167,8 +169,11 @@ export function createKnowledgeBase(chunks: KnowledgeChunk[]): KnowledgeBase {
   const averageLength = docs.reduce((sum, doc) => sum + doc.length, 0) / Math.max(docs.length, 1);
   const totalChars = chunks.reduce((sum, chunk) => sum + chunk.text.length + chunk.title.length, 0);
 
+  const topics = [...new Set(chunks.filter((chunk) => chunk.kind === 'fact').map((chunk) => chunk.title))];
+
   return {
     chunks,
+    topics,
     retrieve(query, { maxChunks = DEFAULT_MAX_CHUNKS, maxChars = DEFAULT_MAX_CHARS } = {}) {
       if (chunks.length === 0) return [];
       // A small knowledge base fits in one prompt: no passage can be missed by retrieval.
