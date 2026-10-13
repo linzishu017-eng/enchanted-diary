@@ -58,7 +58,7 @@ describe('streamReply', () => {
     await streamReply('hi', [], () => {});
     expect((fetchMock.mock.calls[0][1].headers as Record<string, string>)['X-Diary-Key']).toBeUndefined();
 
-    saveSettings({ autoSubmit: false, review: 'unsure', accessCode: 'nox' });
+    saveSettings({ autoSubmit: false, pauseMs: 3000, review: 'unsure', accessCode: 'nox' });
     await streamReply('hi', [], () => {});
     expect((fetchMock.mock.calls[1][1].headers as Record<string, string>)['X-Diary-Key']).toBe('nox');
   });

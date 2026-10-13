@@ -1,6 +1,6 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useId } from 'react';
-import type { DiarySettings, ReviewPolicy } from '../lib/settings';
+import { PAUSE_CHOICES_MS, type DiarySettings, type ReviewPolicy } from '../lib/settings';
 
 interface Props {
   open: boolean;
@@ -52,6 +52,25 @@ export function SettingsRibbon({ open, onOpenChange, settings, onChange, needsAc
               <span>Give my handwriting to the diary when I pause</span>
             </label>
 
+            {settings.autoSubmit && (
+              <fieldset className="settings-row settings-row--column">
+                <legend>Pause for</legend>
+                <div className="flex flex-wrap gap-x-3">
+                  {PAUSE_CHOICES_MS.map((ms) => (
+                    <label key={ms} className="settings-choice">
+                      <input
+                        type="radio"
+                        name={`${id}-pause`}
+                        checked={settings.pauseMs === ms}
+                        onChange={() => onChange({ pauseMs: ms })}
+                      />
+                      <span>{ms / 1000} seconds</span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
+
             <fieldset className="settings-row settings-row--column">
               <legend>Show me what the diary read</legend>
               <div className="flex flex-wrap gap-x-3">
@@ -82,9 +101,13 @@ export function SettingsRibbon({ open, onOpenChange, settings, onChange, needsAc
               </label>
             )}
 
-            <button type="button" className="settings-close" onClick={() => onOpenChange(false)}>
-              close
-            </button>
+            <div className="settings-foot">
+              {/* Which build this device is running, to tell a stale cached copy from the latest one. */}
+              <span className="settings-edition">edition {__BUILD_COMMIT__}</span>
+              <button type="button" className="settings-close" onClick={() => onOpenChange(false)}>
+                close
+              </button>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>

@@ -32,8 +32,11 @@ test('typing mode: reply streams in, then the diary remembers the exchange', asy
   await expect(reply).toHaveAttribute('aria-label', 'I read "Do you remember me?". I remember 2 earlier pages.', { timeout: 15_000 });
 });
 
-test('handwriting: nothing is sent until the quill is pressed (auto-submit is off by default)', async ({ page }) => {
+test('handwriting: with pause-to-submit turned off, nothing is sent until the quill is pressed', async ({ page }) => {
   await openDiary(page);
+  await page.getByRole('button', { name: 'Diary settings' }).first().click();
+  await page.getByLabel('Give my handwriting to the diary when I pause').uncheck();
+  await page.getByRole('button', { name: 'close' }).click();
   await draw(page, HI);
   await page.waitForTimeout(5_000);
   expect(await mockApi.requests()).toHaveLength(0);
@@ -48,10 +51,10 @@ test('handwriting: nothing is sent until the quill is pressed (auto-submit is of
   expect(image.source.media_type).toBe('image/png');
 });
 
-test('handwriting: optional pause-to-submit never fires while the pen is down', async ({ page }) => {
+test('handwriting: pause-to-submit is on by default and never fires while the pen is down', async ({ page }) => {
   await openDiary(page);
   await page.getByRole('button', { name: 'Diary settings' }).first().click();
-  await page.getByLabel('Give my handwriting to the diary when I pause').check();
+  await expect(page.getByLabel('Give my handwriting to the diary when I pause')).toBeChecked();
   await page.getByRole('button', { name: 'close' }).click();
 
   await draw(page, HI.slice(0, 3));
@@ -65,8 +68,26 @@ test('handwriting: optional pause-to-submit never fires while the pen is down', 
   await expect.poll(() => replyText(page), { timeout: 20_000 }).toContain('I read "Hello diary"');
 });
 
-test('handwriting: an unsure reading is shown for correction before the diary answers', async ({ page }) => {
+test('handwriting: by default an unsure reading is re-read and answered without asking the writer', async ({ page }) => {
   await openDiary(page);
+  await mockApi.set({ ocrByModel: { 'claude-haiku-5-5': { text: 'l', unclear: true }, 'claude-sonnet-5-5': { text: 'Hi', unclear: false } } });
+  await draw(page, HI);
+  await page.getByRole('button', { name: 'Give your words to the diary' }).click();
+  await expect.poll(() => replyText(page), { timeout: 20_000 }).toBe('I read "Hi". I remember 0 earlier pages.');
+  await expect(page.getByLabel('What the diary read. Correct it if needed.')).toHaveCount(0);
+  const models = (await mockApi.requests()).filter((r) => !r.body.stream).map((r) => r.body.model);
+  expect(models.slice(0, 2)).toEqual(['claude-haiku-5-5', 'claude-sonnet-5-5']);
+});
+
+async function showReadBackWhenUnsure(page: import('@playwright/test').Page) {
+  await page.getByRole('button', { name: 'Diary settings' }).first().click();
+  await page.getByLabel('when it is unsure').check();
+  await page.getByRole('button', { name: 'close' }).click();
+}
+
+test('handwriting: with read-back turned on, an unsure reading is shown for correction', async ({ page }) => {
+  await openDiary(page);
+  await showReadBackWhenUnsure(page);
   await mockApi.set({ ocr: { text: 'Hella diery', unclear: true } });
   await draw(page, HI);
   await page.getByRole('button', { name: 'Give your words to the diary' }).click();
@@ -81,6 +102,7 @@ test('handwriting: an unsure reading is shown for correction before the diary an
 
 test('handwriting: "let me write it again" returns to a blank page without replying', async ({ page }) => {
   await openDiary(page);
+  await showReadBackWhenUnsure(page);
   await mockApi.set({ ocr: { text: '???', unclear: true } });
   await draw(page, HI);
   await page.getByRole('button', { name: 'Give your words to the diary' }).click();

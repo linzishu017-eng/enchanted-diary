@@ -10,9 +10,10 @@ It's an installable Progressive Web App, so it runs on iOS, iPadOS, Android and 
 
 - **A small, ordinary, sinister diary.** Inspired by the diary in the films: worn near-black leather with faint creases and rubbed, slightly damaged edges, tarnished pewter corner protectors, and a fang puncture with ink bled out around it. Inside are yellowed pages with darkened edges, foxing and paper grain. Touch the closed diary to open it.
 - **Handwriting input.** Canvas and Pointer Events with pressure-sensitive strokes in dark brown-black ink, coalesced events for smooth lines, and palm rejection once a stylus is detected. The faint quill in the corner hands your words to the diary.
-- **Optional pause-to-submit.** Off by default. When enabled, a pause of a few seconds after the last stroke hands the words over, as in the film. It never fires while the pen is still on the page.
+- **Pause-to-submit.** On by default. A pause of about three and a half seconds after the last stroke hands the words over, as in the film; the quill hands them over at once. It never fires while the pen is still on the page, and it can be turned off on the settings slip.
 - **Handwriting recognition with Claude.** The ink is re-rendered as high-contrast black on white, cropped to the writing, and sent to Claude, which returns only the transcription (any language, including Chinese) and whether it was unsure.
-- **Read-back.** When Claude is unsure (or always, if you prefer), the diary shows what it read in faint ink so you can correct it or write it again before it answers.
+- **Self-correcting reading.** When the fast model is unsure what was written, a stronger model (`claude-sonnet-5-5` by default) reads the page again, and the diary answers its best reading without interrupting the writer.
+- **Optional read-back.** Off by default. On the settings slip, writers can ask to see what the diary read (when it is unsure, or always) and correct it before it answers.
 - **Typing mode.** Toggle with the small, faded mark in the top-right corner of the page. The choice is remembered.
 - **Settings ribbon.** A ribbon bookmark at the head of the page holds a slip with the pause-to-submit and read-back settings (and the passphrase, if the server requires one).
 - **Magical ink disappearance.** Handwriting blurs and sinks into the page. Typed words fade out slightly out of step with each other.
@@ -84,7 +85,8 @@ In development, Vite proxies `/api` to the local server.
 |---|---|---|
 | `ANTHROPIC_API_KEY` | – | Enables Claude. Without it the server runs in demo mode and handwriting is disabled. |
 | `CLAUDE_REPLY_MODEL` | `claude-haiku-5-5` | Model for the diary's replies. |
-| `CLAUDE_HANDWRITING_MODEL` | `claude-haiku-5-5` | Model for reading handwriting. `claude-sonnet-5-5` reads messy hands better at higher cost. |
+| `CLAUDE_HANDWRITING_MODEL` | `claude-haiku-5-5` | Model for reading handwriting. |
+| `CLAUDE_HANDWRITING_FALLBACK_MODEL` | `claude-sonnet-5-5` | Re-reads the page only when the first reading is unsure. `off` disables it. |
 | `CLAUDE_EFFORT` | `low` | `low` … `max`: how much the model deliberates. Low keeps replies quick and cheap. |
 | `REPLY_MAX_TOKENS` / `HANDWRITING_MAX_TOKENS` | `1024` | Per-request output caps (clamped to 256–4096). |
 | `ANTHROPIC_TIMEOUT_MS` | `30000` | Timeout for each Anthropic request. |
