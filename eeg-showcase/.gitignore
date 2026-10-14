@@ -1,0 +1,5 @@
+node_modules
+.chunks
+out/render.log
+out/score.wav
+out/*master*

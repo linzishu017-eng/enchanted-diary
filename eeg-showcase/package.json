@@ -1,0 +1,15 @@
+{
+  "name": "eeg-showcase",
+  "private": true,
+  "type": "module",
+  "description": "Deterministic WebGL renderer for the Part 1 EEG cognitive-impairment classification showcase film",
+  "scripts": {
+    "render": "node render.mjs"
+  },
+  "dependencies": {
+    "three": "0.170.0"
+  },
+  "devDependencies": {
+    "playwright-core": "1.56.1"
+  }
+}
